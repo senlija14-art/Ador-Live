@@ -1,6 +1,6 @@
 
 import 'package:flutter/material.dart';
-import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_core/firebase_core.dart' as firebase_core;
 
 import 'app_theme.dart';
 import 'screens/home_screen.dart';
@@ -10,7 +10,7 @@ import 'services/firebase_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp();
+  await firebase_core.Firebase.initializeApp();
 
   runApp(const AdorLiveApp());
 }
