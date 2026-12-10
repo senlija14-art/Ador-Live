@@ -13,9 +13,6 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
@@ -39,15 +36,16 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew signingReport | tee signing-report.txt
 
-          echo "## Android Debug SHA-1" >> "$GITHUB_STEP_SUMMARY"
+          ./gradlew signingReport --console=plain | tee signing-report.txt
 
-          awk '
-            /Variant: debug/ { found=1 }
-            found && /SHA1:/ {
-              print
-              print >> ENVIRON["GITHUB_STEP_SUMMARY"]
-              exit
-            }
-          ' signing-report.txt
+          echo "## Android Signing Report" >> "$GITHUB_STEP_SUMMARY"
+          echo '```text' >> "$GITHUB_STEP_SUMMARY"
+          cat signing-report.txt >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+          echo "SHA1 search:"
+          grep -i "SHA1:" signing-report.txt || {
+            echo "SHA1 was not found!"
+            exit 1
+          }
