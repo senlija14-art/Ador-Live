@@ -32,6 +32,20 @@ jobs:
             --project-name app \
             app
 
+      - name: Create Debug Keystore
+        run: |
+          mkdir -p "$HOME/.android"
+
+          keytool -genkeypair -v \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias AndroidDebugKey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
       - name: Generate SHA1
         working-directory: app/android
         run: |
@@ -39,13 +53,17 @@ jobs:
 
           ./gradlew signingReport --console=plain | tee signing-report.txt
 
-          echo "## Android Signing Report" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Android SHA-1 Fingerprint" >> "$GITHUB_STEP_SUMMARY"
           echo '```text' >> "$GITHUB_STEP_SUMMARY"
-          cat signing-report.txt >> "$GITHUB_STEP_SUMMARY"
+
+          grep -A 5 "Variant: debug" signing-report.txt >> "$GITHUB_STEP_SUMMARY"
+
           echo '```' >> "$GITHUB_STEP_SUMMARY"
 
-          echo "SHA1 search:"
-          grep -i "SHA1:" signing-report.txt || {
-            echo "SHA1 was not found!"
-            exit 1
-          }
+          grep -A 5 "Variant: debug" signing-report.txt | grep "SHA1:" || exit 1
+
+      - name: Save Debug Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ador-Debug-Keystore
+          path: ~/.android/debug.keystore
