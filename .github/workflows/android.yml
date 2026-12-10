@@ -19,11 +19,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      # Java 21 ব্যবহার করা হচ্ছে
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -31,6 +32,7 @@ jobs:
           channel: stable
           cache: true
 
+      # Android project তৈরি
       - name: Create Android project
         run: |
           flutter create \
@@ -39,15 +41,16 @@ jobs:
             --project-name app \
             app
 
+      # মূল অ্যাপের ফাইল কপি
       - name: Copy Ador Live files
         run: |
           cp pubspec.yaml app/pubspec.yaml
           cp -R lib app/lib
-
           test -f google-services.json
           cp google-services.json app/android/app/google-services.json
 
-      - name: Configure Firebase and Android SDK
+      # Firebase ও Android সেটআপ
+      - name: Configure Android and Firebase
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -63,7 +66,7 @@ jobs:
               None
           )
 
-          gradle = next(
+          app_gradle = next(
               (p for p in [
                   android / "app/build.gradle.kts",
                   android / "app/build.gradle"
@@ -71,29 +74,27 @@ jobs:
               None
           )
 
-          if settings is None or gradle is None:
+          if settings is None or app_gradle is None:
               raise SystemExit("Android Gradle files not found")
 
+          # Firebase plugin
           content = settings.read_text()
 
           if "com.google.gms.google-services" not in content:
-              if settings.suffix == ".kts":
+              if settings.name.endswith(".kts"):
                   plugin = '    id("com.google.gms.google-services") version "4.4.2" apply false\n'
               else:
                   plugin = '    id "com.google.gms.google-services" version "4.4.2" apply false\n'
 
-              content = content.replace(
-                  "plugins {",
-                  "plugins {\n" + plugin,
-                  1
-              )
+              content = content.replace("plugins {", "plugins {\n" + plugin, 1)
 
           settings.write_text(content)
 
-          content = gradle.read_text()
+          # App Gradle configuration
+          content = app_gradle.read_text()
 
           if "com.google.gms.google-services" not in content:
-              if gradle.suffix == ".kts":
+              if app_gradle.name.endswith(".kts"):
                   content = content.replace(
                       "plugins {",
                       'plugins {\n    id("com.google.gms.google-services")',
@@ -106,6 +107,7 @@ jobs:
                       1
                   )
 
+          # Android compile SDK 37
           content, count = re.subn(
               r'compileSdk\s*=\s*flutter\.compileSdkVersion',
               'compileSdk = 37',
@@ -126,22 +128,38 @@ jobs:
                   content
               )
 
-          if not re.search(
+          if count == 0 and not re.search(
               r'compileSdk(?:Version)?\s*(?:=|\s)\s*37\b',
               content
           ):
-              raise SystemExit("Application compileSdk 37 was not configured")
+              raise SystemExit("Could not set application compileSdk to 37")
 
-          gradle.write_text(content)
+          # Minimum Android SDK 23
+          content = re.sub(
+              r'minSdk\s*=\s*flutter\.minSdkVersion',
+              'minSdk = 23',
+              content
+          )
 
+          content = re.sub(
+              r'minSdkVersion\s+flutter\.minSdkVersion',
+              'minSdkVersion 23',
+              content
+          )
+
+          app_gradle.write_text(content)
+
+          # Internet and microphone permissions
           manifest = android / "app/src/main/AndroidManifest.xml"
           content = manifest.read_text()
 
-          for permission in [
+          permissions = [
               "android.permission.INTERNET",
               "android.permission.RECORD_AUDIO",
               "android.permission.MODIFY_AUDIO_SETTINGS"
-          ]:
+          ]
+
+          for permission in permissions:
               if permission not in content:
                   content = content.replace(
                       "<application",
@@ -151,93 +169,30 @@ jobs:
 
           manifest.write_text(content)
 
-          print("Application compileSdk configured: 37")
-          print("Firebase configured")
-          print("Audio permissions configured")
+          print("Firebase Gradle plugin configured")
+          print("Application compile SDK set to 37")
+          print("Minimum SDK set to 23")
+          print("Android permissions configured")
+          print("Gradle file:", app_gradle)
           PY
 
+      # Flutter packages install
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
 
-      - name: Fix Zego plugin Android SDK
+      # SDK যাচাই
+      - name: Verify Android compile SDK
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-
-          root = Path.home() / ".pub-cache/hosted/pub.dev"
-
-          packages = [
-              p for p in root.iterdir()
-              if p.is_dir() and p.name.startswith("zego")
-          ]
-
-          if not packages:
-              raise SystemExit("Zego packages not found in Pub cache")
-
-          changed = 0
-          checked = 0
-
-          for package in packages:
-              android = package / "android"
-
-              if not android.exists():
-                  continue
-
-              for path in list(android.rglob("build.gradle")) + list(android.rglob("build.gradle.kts")):
-                  checked += 1
-                  content = path.read_text()
-                  original = content
-
-                  content = re.sub(
-                      r'(?m)^(\s*)compileSdkVersion\b[^\r\n]*',
-                      r'\g<1>compileSdkVersion 37',
-                      content
-                  )
-
-                  content = re.sub(
-                      r'(?m)^(\s*)compileSdk\s*=\s*[^\r\n]*',
-                      r'\g<1>compileSdk = 37',
-                      content
-                  )
-
-                  content = re.sub(
-                      r'(?m)^(\s*)compileSdk\s+[^\r\n]*',
-                      r'\g<1>compileSdk 37',
-                      content
-                  )
-
-                  if content != original:
-                      path.write_text(content)
-                      changed += 1
-                      print("UPDATED:", path)
-
-          print("Zego Gradle files checked:", checked)
-          print("Zego Gradle files updated:", changed)
-
-          if checked == 0:
-              raise SystemExit("No Zego Gradle files found")
-
-          if changed == 0:
-              raise SystemExit("No Zego compileSdk declaration was changed")
-          PY
-
-      - name: Verify Android SDK settings
-        run: |
-          echo "Application SDK:"
           grep -nE 'compileSdk|compileSdkVersion' \
             app/android/app/build.gradle*
 
-          echo "Zego SDK settings:"
-          find "$HOME/.pub-cache/hosted/pub.dev" \
-            -path '*/zego*/android/*/build.gradle*' \
-            -type f -print
-
+      # Release APK তৈরি
       - name: Build Release APK
         working-directory: app
         run: flutter build apk --release
 
+      # APK সংরক্ষণ
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
