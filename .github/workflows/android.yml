@@ -53,53 +53,88 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           root = Path("android")
 
+          # Find Android settings file
           settings = root / "settings.gradle"
           if not settings.exists():
               settings = root / "settings.gradle.kts"
 
+          if not settings.exists():
+              raise SystemExit("Android settings file not found")
+
           content = settings.read_text()
 
+          # Add Firebase plugin declaration
           if "com.google.gms.google-services" not in content:
-              marker = 'id "org.jetbrains.kotlin.android" version'
-              replacement = (
-                  'id "com.google.gms.google-services" version "4.4.2" apply false\n    '
-                  + marker
+              match = re.search(r'plugins\s*\{', content)
+
+              if not match:
+                  raise SystemExit("Gradle plugins block not found in settings")
+
+              if settings.suffix == ".kts":
+                  plugin_line = (
+                      '\n    id("com.google.gms.google-services") '
+                      'version "4.4.2" apply false'
+                  )
+              else:
+                  plugin_line = (
+                      "\n    id 'com.google.gms.google-services' "
+                      "version '4.4.2' apply false"
+                  )
+
+              content = (
+                  content[:match.end()]
+                  + plugin_line
+                  + content[match.end():]
               )
-              if marker not in content:
-                  raise SystemExit("Firebase plugin insertion point not found")
-              content = content.replace(marker, replacement, 1)
 
           settings.write_text(content)
 
+          # Find app Gradle file
           gradle = root / "app" / "build.gradle"
           if not gradle.exists():
               gradle = root / "app" / "build.gradle.kts"
 
+          if not gradle.exists():
+              raise SystemExit("App Gradle file not found")
+
           content = gradle.read_text()
 
+          # Apply Firebase plugin
           if "com.google.gms.google-services" not in content:
-              marker = 'id "com.android.application"'
-              if marker not in content:
-                  raise SystemExit("Android application plugin not found")
-              content = content.replace(
-                  marker,
-                  marker + '\n    id "com.google.gms.google-services"',
-                  1
+              match = re.search(r'plugins\s*\{', content)
+
+              if not match:
+                  raise SystemExit("Gradle plugins block not found in app")
+
+              if gradle.suffix == ".kts":
+                  plugin_line = '\n    id("com.google.gms.google-services")'
+              else:
+                  plugin_line = "\n    id 'com.google.gms.google-services'"
+
+              content = (
+                  content[:match.end()]
+                  + plugin_line
+                  + content[match.end():]
               )
 
+          # Android SDK configuration
           content = content.replace(
               "flutter.minSdkVersion",
               "23"
           )
+
           content = content.replace(
               "flutter.compileSdkVersion",
               "36"
           )
 
           gradle.write_text(content)
+
+          print("Android and Firebase configuration completed.")
           PY
 
       - name: Install Dependencies
