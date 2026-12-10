@@ -6,26 +6,25 @@ import 'firebase_service.dart';
 class RoomService {
   RoomService._();
 
-  static final FirebaseFirestore _db =
-      FirebaseService.firestore;
+  static final FirebaseFirestore _db = FirebaseService.firestore;
 
   static CollectionReference<Map<String, dynamic>> get _rooms =>
       _db.collection('rooms');
 
+  // সব চালু রুম দেখাবে।
   static Stream<QuerySnapshot<Map<String, dynamic>>> watchLiveRooms() {
     return _rooms
         .where('isLive', isEqualTo: true)
-        .orderBy('createdAt', descending: true)
         .snapshots();
   }
 
+  // নতুন রুম তৈরি করবে।
   static Future<String> createRoom({
     required String title,
     required String hostId,
     required String hostName,
   }) async {
-    final DocumentReference<Map<String, dynamic>> room =
-        _rooms.doc();
+    final room = _rooms.doc();
 
     await room.set({
       'roomId': room.id,
@@ -41,12 +40,12 @@ class RoomService {
     return room.id;
   }
 
+  // অন্য ব্যবহারকারী রুমে যোগ দেবে।
   static Future<void> joinRoom({
     required String roomId,
     required String userId,
   }) async {
-    final DocumentReference<Map<String, dynamic>> room =
-        _rooms.doc(roomId);
+    final room = _rooms.doc(roomId);
 
     await _db.runTransaction((transaction) async {
       final snapshot = await transaction.get(room);
@@ -61,8 +60,9 @@ class RoomService {
         throw Exception('এই রুমটি এখন বন্ধ।');
       }
 
-      final List<dynamic> members =
-          List<dynamic>.from(data['members'] ?? []);
+      final members = List<String>.from(
+        data['members'] ?? [],
+      );
 
       if (!members.contains(userId)) {
         members.add(userId);
@@ -75,12 +75,12 @@ class RoomService {
     });
   }
 
+  // ব্যবহারকারী রুম ছাড়বে।
   static Future<void> leaveRoom({
     required String roomId,
     required String userId,
   }) async {
-    final DocumentReference<Map<String, dynamic>> room =
-        _rooms.doc(roomId);
+    final room = _rooms.doc(roomId);
 
     await _db.runTransaction((transaction) async {
       final snapshot = await transaction.get(room);
@@ -89,24 +89,23 @@ class RoomService {
 
       final data = snapshot.data()!;
 
-      final List<dynamic> members =
-          List<dynamic>.from(data['members'] ?? []);
+      final members = List<String>.from(
+        data['members'] ?? [],
+      );
 
       members.remove(userId);
+
+      final bool isHost = data['hostId'] == userId;
 
       transaction.update(room, {
         'members': members,
         'memberCount': members.length,
+        if (isHost) 'isLive': false,
       });
-
-      if (data['hostId'] == userId) {
-        transaction.update(room, {
-          'isLive': false,
-        });
-      }
     });
   }
 
+  // নির্দিষ্ট রুমের তথ্য পর্যবেক্ষণ করবে।
   static Stream<DocumentSnapshot<Map<String, dynamic>>> watchRoom(
     String roomId,
   ) {
