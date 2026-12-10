@@ -1,0 +1,42 @@
+
+name: Ador Live SHA1 Generator
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  get-sha1:
+    name: Generate Android SHA1
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Android project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.adorlive \
+            --project-name app \
+            app
+
+      - name: Generate SHA1
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew signingReport
