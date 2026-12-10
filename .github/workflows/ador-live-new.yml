@@ -1,0 +1,59 @@
+
+name: Ador Live New App
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get Source Code
+        uses: actions/checkout@v4
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Android Project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.adorlive \
+            --project-name app \
+            app
+
+      - name: Copy Ador Live Code
+        run: |
+          cp fresh_start/pubspec.yaml app/pubspec.yaml
+          rm -rf app/lib
+          cp -r fresh_start/lib app/lib
+
+      - name: Set App Name
+        run: |
+          sed -i 's/android:label="app"/android:label="Ador Live"/' \
+            app/android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ador-Live-New-APK
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
