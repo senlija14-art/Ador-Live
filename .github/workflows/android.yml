@@ -1,1 +1,102 @@
 
+name: Ador Live Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Ador Live APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: stable
+          cache: true
+
+      - name: Create Android Project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.adorlive \
+            --project-name app \
+            app
+
+      - name: Copy App Files
+        run: |
+          cp pubspec.yaml app/pubspec.yaml
+          cp -r lib app/
+          cp google-services.json app/android/app/google-services.json
+
+      - name: Configure Firebase Gradle Plugin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings = Path("app/android/settings.gradle")
+          content = settings.read_text()
+
+          marker = 'id "com.google.gms.google-services"'
+          if marker not in content:
+              content = content.replace(
+                  'id "org.jetbrains.kotlin.android" version',
+                  'id "com.google.gms.google-services" version "4.4.2" apply false\n    id "org.jetbrains.kotlin.android" version',
+                  1
+              )
+          settings.write_text(content)
+
+          gradle = Path("app/android/app/build.gradle")
+          content = gradle.read_text()
+
+          marker = 'id "com.google.gms.google-services"'
+          if marker not in content:
+              content = content.replace(
+                  'id "com.android.application"',
+                  'id "com.android.application"\n    id "com.google.gms.google-services"',
+                  1
+              )
+
+          content = content.replace(
+              'minSdkVersion flutter.minSdkVersion',
+              'minSdkVersion 23'
+          )
+
+          gradle.write_text(content)
+          PY
+
+      - name: Install Dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Release APK
+        working-directory: app
+        run: |
+          flutter build apk --release \
+            --dart-define=ZEGO_APP_ID=${{ secrets.ZEGO_APP_ID }} \
+            --dart-define=ZEGO_APP_SIGN=${{ secrets.ZEGO_APP_SIGN }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ador-Live-APK
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
