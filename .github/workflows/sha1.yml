@@ -39,4 +39,15 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew signingReport
+          ./gradlew signingReport | tee signing-report.txt
+
+          echo "## Android Debug SHA-1" >> "$GITHUB_STEP_SUMMARY"
+
+          awk '
+            /Variant: debug/ { found=1 }
+            found && /SHA1:/ {
+              print
+              print >> ENVIRON["GITHUB_STEP_SUMMARY"]
+              exit
+            }
+          ' signing-report.txt
