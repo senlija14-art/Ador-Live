@@ -1,0 +1,55 @@
+{
+  "project_info": {
+    "project_number": "528455632392",
+    "project_id": "ador-live",
+    "storage_bucket": "ador-live.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:528455632392:android:38c2fe7cbca60b408633bd",
+        "android_client_info": {
+          "package_name": "com.adorlive.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "528455632392-1rd02j1trpdeqmc135bdkbkoeg6nm2he.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.adorlive.app",
+            "certificate_hash": "57e361bb398c2f4cac83a939c7498f603bc08af7"
+          }
+        },
+        {
+          "client_id": "528455632392-9hq4ddgh3a5dgfsltr8rt25nqsvaqqbt.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.adorlive.app",
+            "certificate_hash": "f4fc52e82a3de3798793223bd43300946c3a8a55"
+          }
+        },
+        {
+          "client_id": "528455632392-rfmf00qu2nc9t03llln8d0jim7qferqm.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC--_q24R3CjX8utVE6eiq2jnCBJhNsflA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "528455632392-rfmf00qu2nc9t03llln8d0jim7qferqm.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
