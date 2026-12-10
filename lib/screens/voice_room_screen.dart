@@ -1,4 +1,5 @@
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:zego_uikit_prebuilt_live_audio_room/zego_uikit_prebuilt_live_audio_room.dart';
 
@@ -21,7 +22,6 @@ class VoiceRoomScreen extends StatefulWidget {
 class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
   bool _leftRoom = false;
 
-  // Ador Live-এর ZEGOCLOUD App ID
   static const int zegoAppId = 332955563;
 
   Future<void> _leaveRoom() async {
@@ -41,7 +41,7 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
     }
 
     if (mounted) {
-      Navigator.pop(context);
+      Navigator.of(context).pop();
     }
   }
 
@@ -57,27 +57,61 @@ class _VoiceRoomScreenState extends State<VoiceRoomScreen> {
       );
     }
 
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, result) {
-        if (!didPop) {
-          _leaveRoom();
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: RoomService.watchRoom(widget.roomId),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Scaffold(
+            body: Center(
+              child: Text('রুমের তথ্য পাওয়া যায়নি।'),
+            ),
+          );
         }
-      },
-      child: ZegoUIKitPrebuiltLiveAudioRoom(
-        appID: zegoAppId,
-        appSign: const String.fromEnvironment('ZEGO_APP_SIGN'),
-        userID: user.uid,
-        userName: user.displayName ?? 'Ador User',
-        roomID: widget.roomId,
-        config: ZegoUIKitPrebuiltLiveAudioRoomConfig.host()
-          ..turnOnMicrophoneWhenJoining = true
-          ..turnOnCameraWhenJoining = false
-          ..useSpeakerWhenJoining = true
-          ..onLeaveConfirmation = (context) async {
-            return true;
+
+        if (!snapshot.hasData) {
+          return const Scaffold(
+            body: Center(
+              child: CircularProgressIndicator(),
+            ),
+          );
+        }
+
+        final roomData = snapshot.data!.data();
+
+        if (roomData == null || roomData['isLive'] != true) {
+          return const Scaffold(
+            body: Center(
+              child: Text('এই রুমটি এখন বন্ধ।'),
+            ),
+          );
+        }
+
+        final bool isHost = roomData['hostId'] == user.uid;
+
+        final config = isHost
+            ? ZegoUIKitPrebuiltLiveAudioRoomConfig.host()
+            : ZegoUIKitPrebuiltLiveAudioRoomConfig.audience();
+
+        config.turnOnMicrophoneWhenJoining = isHost;
+        config.useSpeakerWhenJoining = true;
+
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, result) {
+            if (!didPop) {
+              _leaveRoom();
+            }
           },
-      ),
+          child: ZegoUIKitPrebuiltLiveAudioRoom(
+            appID: zegoAppId,
+            appSign: const String.fromEnvironment('ZEGO_APP_SIGN'),
+            userID: user.uid,
+            userName: user.displayName ?? 'Ador User',
+            roomID: widget.roomId,
+            config: config,
+          ),
+        );
+      },
     );
   }
 }
