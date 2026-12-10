@@ -88,11 +88,7 @@ jobs:
               else:
                   line = "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
 
-              settings_text = (
-                  settings_text[:match.end()]
-                  + line
-                  + settings_text[match.end():]
-              )
+              settings_text = settings_text[:match.end()] + line + settings_text[match.end():]
 
           if "com.google.gms.google-services" not in app_text:
               match = re.search(r'plugins\s*\{', app_text)
@@ -104,11 +100,7 @@ jobs:
               else:
                   line = "\n    id 'com.google.gms.google-services'"
 
-              app_text = (
-                  app_text[:match.end()]
-                  + line
-                  + app_text[match.end():]
-              )
+              app_text = app_text[:match.end()] + line + app_text[match.end():]
 
           app_text = app_text.replace("flutter.minSdkVersion", "23")
           app_text = app_text.replace("flutter.compileSdkVersion", "36")
@@ -122,6 +114,27 @@ jobs:
       - name: Install Dependencies
         working-directory: app
         run: flutter pub get
+
+      - name: Fix Zego ZIM Repository
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          files = list(cache.glob("zego_zim-*/android/build.gradle"))
+
+          if not files:
+              raise SystemExit("Zego ZIM Gradle file not found")
+
+          for file in files:
+              content = file.read_text()
+              if "jcenter()" in content:
+                  content = content.replace("jcenter()", "mavenCentral()")
+                  file.write_text(content)
+                  print("Fixed:", file)
+              else:
+                  print("No jcenter() found:", file)
+          PY
 
       - name: Build Release APK
         working-directory: app
