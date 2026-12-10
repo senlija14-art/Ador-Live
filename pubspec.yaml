@@ -17,7 +17,7 @@ dependencies:
   firebase_auth: ^5.7.0
   cloud_firestore: ^5.6.12
 
-  zego_uikit_prebuilt_live_audio_room: 3.16.3
+  zego_uikit_prebuilt_live_audio_room: 3.16.11
 
 dev_dependencies:
   flutter_test:
