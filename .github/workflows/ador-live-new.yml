@@ -97,6 +97,12 @@ jobs:
           print("Firebase Gradle Plugin configured")
           PY
 
+      - name: Check Android SHA Fingerprint
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew signingReport
+
       - name: Set App Name
         run: |
           sed -i 's/android:label="app"/android:label="Ador Live"/' \
