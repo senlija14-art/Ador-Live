@@ -42,7 +42,6 @@ jobs:
       - name: Copy Ador Live source files
         run: |
           cp pubspec.yaml app/pubspec.yaml
-          rm -rf app/lib
           cp -R lib app/lib
 
           test -f google-services.json
@@ -54,32 +53,81 @@ jobs:
 
           sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' app/android/app/build.gradle.kts
 
-          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 37/' app/android/app/build.gradle.kts
-
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
-          path = Path("app/android/app/src/main/AndroidManifest.xml")
+          path = Path("app/android/app/build.gradle.kts")
           content = path.read_text()
 
-          permissions = '''
-              <uses-permission android:name="android.permission.INTERNET"/>
-              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
-              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
-          '''
-
-          content = content.replace(
-              '<application',
-              permissions + '\n    <application',
-              1
+          content = re.sub(
+              r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+              'compileSdk = 37',
+              content
           )
 
           path.write_text(content)
+
+          manifest = Path(
+              "app/android/app/src/main/AndroidManifest.xml"
+          )
+          content = manifest.read_text()
+
+          permissions = """
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+          """
+
+          if "android.permission.RECORD_AUDIO" not in content:
+              content = content.replace(
+                  '<application',
+                  permissions + '\\n    <application',
+                  1
+              )
+
+          manifest.write_text(content)
           PY
 
       - name: Install dependencies
         working-directory: app
         run: flutter pub get
+
+      - name: Fix Zego Android compile SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path.home() / ".pub-cache/hosted/pub.dev"
+
+          files = list(root.glob(
+              "zego_uikit_prebuilt_live_audio_room-*/android/build.gradle"
+          ))
+
+          if not files:
+              raise SystemExit("Zego Android Gradle file not found")
+
+          for path in files:
+              content = path.read_text()
+
+              content = re.sub(
+                  r'compileSdkVersion\s*(?:=\s*)?31\b',
+                  'compileSdkVersion 37',
+                  content
+              )
+
+              content = re.sub(
+                  r'compileSdk\s*=\s*31\b',
+                  'compileSdk = 37',
+                  content
+              )
+
+              path.write_text(content)
+
+              print("Updated Zego SDK:", path)
+
+          PY
 
       - name: Build APK
         working-directory: app
