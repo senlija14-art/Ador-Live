@@ -1,0 +1,93 @@
+
+name: Ador Live Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Ador Live APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Create Android project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.adorlive \
+            --project-name app \
+            app
+
+      - name: Copy Ador Live source files
+        run: |
+          cp pubspec.yaml app/pubspec.yaml
+          rm -rf app/lib
+          cp -R lib app/lib
+
+          test -f google-services.json
+          cp google-services.json app/android/app/google-services.json
+
+      - name: Configure Firebase and Android
+        run: |
+          sed -i '/id("org.jetbrains.kotlin.android")/a\    id("com.google.gms.google-services") version "4.6.0" apply false' app/android/settings.gradle.kts
+
+          sed -i '/id("dev.flutter.flutter-gradle-plugin")/a\    id("com.google.gms.google-services")' app/android/app/build.gradle.kts
+
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 37/' app/android/app/build.gradle.kts
+
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("app/android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          permissions = '''
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+              <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+          '''
+
+          content = content.replace(
+              '<application',
+              permissions + '\n    <application',
+              1
+          )
+
+          path.write_text(content)
+          PY
+
+      - name: Install dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build APK
+        working-directory: app
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ador-Live-APK
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
