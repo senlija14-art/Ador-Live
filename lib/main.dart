@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import 'app_theme.dart';
+import 'screens/home_screen.dart';
+import 'screens/login_screen.dart';
+import 'services/firebase_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,10 +24,31 @@ class AdorLiveApp extends StatelessWidget {
       title: 'Ador Live',
       debugShowCheckedModeBanner: false,
       theme: AdorTheme.lightTheme,
-      home: const Scaffold(
-        body: Center(
-          child: CircularProgressIndicator(),
-        ),
+      home: StreamBuilder(
+        stream: FirebaseService.authStateChanges,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(),
+              ),
+            );
+          }
+
+          if (snapshot.hasError) {
+            return const Scaffold(
+              body: Center(
+                child: Text('Firebase সংযোগে সমস্যা হয়েছে।'),
+              ),
+            );
+          }
+
+          if (snapshot.data != null) {
+            return const HomeScreen();
+          }
+
+          return const LoginScreen();
+        },
       ),
     );
   }
