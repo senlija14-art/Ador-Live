@@ -1,0 +1,138 @@
+
+name: Ador Live Android Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Ador Live APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Check Flutter
+        run: flutter --version
+
+      - name: Verify Firebase File
+        run: |
+          test -f google-services.json || {
+            echo "google-services.json is missing"
+            exit 1
+          }
+
+      - name: Create Android Project
+        run: |
+          flutter create \
+            --platforms=android \
+            --org com.adorlive \
+            --project-name app \
+            app
+
+      - name: Copy App Files
+        run: |
+          cp pubspec.yaml app/pubspec.yaml
+          cp -r lib/. app/lib/
+          cp google-services.json app/android/app/google-services.json
+
+      - name: Configure Android and Firebase
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("android")
+
+          settings = root / "settings.gradle"
+          if not settings.exists():
+              settings = root / "settings.gradle.kts"
+
+          gradle = root / "app" / "build.gradle"
+          if not gradle.exists():
+              gradle = root / "app" / "build.gradle.kts"
+
+          if not settings.exists() or not gradle.exists():
+              raise SystemExit("Android Gradle files not found")
+
+          settings_text = settings.read_text()
+          app_text = gradle.read_text()
+
+          if "com.google.gms.google-services" not in settings_text:
+              match = re.search(r'plugins\s*\{', settings_text)
+              if not match:
+                  raise SystemExit("Settings plugins block not found")
+
+              if settings.suffix == ".kts":
+                  line = '\n    id("com.google.gms.google-services") version "4.4.2" apply false'
+              else:
+                  line = "\n    id 'com.google.gms.google-services' version '4.4.2' apply false"
+
+              settings_text = (
+                  settings_text[:match.end()]
+                  + line
+                  + settings_text[match.end():]
+              )
+
+          if "com.google.gms.google-services" not in app_text:
+              match = re.search(r'plugins\s*\{', app_text)
+              if not match:
+                  raise SystemExit("App plugins block not found")
+
+              if gradle.suffix == ".kts":
+                  line = '\n    id("com.google.gms.google-services")'
+              else:
+                  line = "\n    id 'com.google.gms.google-services'"
+
+              app_text = (
+                  app_text[:match.end()]
+                  + line
+                  + app_text[match.end():]
+              )
+
+          app_text = app_text.replace("flutter.minSdkVersion", "23")
+          app_text = app_text.replace("flutter.compileSdkVersion", "36")
+
+          settings.write_text(settings_text)
+          gradle.write_text(app_text)
+
+          print("Firebase and Android configuration completed.")
+          PY
+
+      - name: Install Dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Build Release APK
+        working-directory: app
+        run: |
+          flutter build apk --release \
+            --dart-define=ZEGO_APP_ID=${{ secrets.ZEGO_APP_ID }} \
+            --dart-define=ZEGO_APP_SIGN=${{ secrets.ZEGO_APP_SIGN }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ador-Live-APK
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
