@@ -44,6 +44,59 @@ jobs:
         run: |
           cp google-services.json app/android/app/google-services.json
 
+      - name: Configure Firebase Gradle Plugin
+        working-directory: app/android
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          settings = Path("settings.gradle.kts")
+          app_gradle = Path("app/build.gradle.kts")
+          kotlin_dsl = settings.exists()
+
+          if not kotlin_dsl:
+              settings = Path("settings.gradle")
+              app_gradle = Path("app/build.gradle")
+
+          if not settings.exists() or not app_gradle.exists():
+              raise SystemExit("Android Gradle files not found")
+
+          settings_text = settings.read_text()
+          app_text = app_gradle.read_text()
+
+          if kotlin_dsl:
+              settings_plugin = '    id("com.google.gms.google-services") version "4.4.2" apply false\n'
+              app_plugin = '    id("com.google.gms.google-services")\n'
+          else:
+              settings_plugin = '    id "com.google.gms.google-services" version "4.4.2" apply false\n'
+              app_plugin = '    id "com.google.gms.google-services"\n'
+
+          if "com.google.gms.google-services" not in settings_text:
+              settings_text, count = re.subn(
+                  r'(plugins\s*\{)',
+                  r'\1\n' + settings_plugin,
+                  settings_text,
+                  count=1
+              )
+              if count == 0:
+                  raise SystemExit("Settings plugins block not found")
+              settings.write_text(settings_text)
+
+          if "com.google.gms.google-services" not in app_text:
+              app_text, count = re.subn(
+                  r'(plugins\s*\{)',
+                  r'\1\n' + app_plugin,
+                  app_text,
+                  count=1
+              )
+              if count == 0:
+                  raise SystemExit("App plugins block not found")
+              app_gradle.write_text(app_text)
+
+          print("Firebase Gradle Plugin configured")
+          PY
+
       - name: Set App Name
         run: |
           sed -i 's/android:label="app"/android:label="Ador Live"/' \
