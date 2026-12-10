@@ -115,7 +115,7 @@ jobs:
         working-directory: app
         run: flutter pub get
 
-      - name: Fix Zego Android SDK Configuration
+      - name: Fix All Zego Android SDK Configurations
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -123,51 +123,59 @@ jobs:
 
           cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
 
+          # Fix old ZIM repository configuration.
           zim_files = list(cache.glob("zego_zim-*/android/build.gradle"))
           for file in zim_files:
               content = file.read_text()
               content = content.replace("jcenter()", "mavenCentral()")
               file.write_text(content)
-              print("ZIM repository checked:", file)
+              print("Checked ZIM repository:", file)
 
-          room_files = (
-              list(cache.glob("zego_uikit_prebuilt_live_audio_room-*/android/build.gradle"))
-              + list(cache.glob("zego_uikit_prebuilt_live_audio_room-*/android/build.gradle.kts"))
+          # Find every Zego Android Gradle module.
+          gradle_files = (
+              list(cache.glob("zego_*/android/build.gradle"))
+              + list(cache.glob("zego_*/android/build.gradle.kts"))
           )
 
-          if not room_files:
-              raise SystemExit("Zego Live Audio Room Gradle file not found")
+          if not gradle_files:
+              raise SystemExit("No Zego Android Gradle files found")
 
-          for file in room_files:
+          patched_files = 0
+
+          for file in gradle_files:
               content = file.read_text()
+              lines = content.splitlines()
+              changed = False
 
-              patterns = [
-                  (
-                      r'(?m)^(\s*compileSdkVersion\s*)(?:=\s*)?(?:flutter\.compileSdkVersion|\d+|safeExtGet\([^)]*\))\s*$',
-                      r'\g<1>36'
-                  ),
-                  (
-                      r'(?m)^(\s*compileSdk\s*=\s*)(?:flutter\.compileSdkVersion|\d+)\s*$',
-                      r'\g<1>36'
-                  ),
-                  (
-                      r'(?m)^(\s*compileSdk\s+)(?:flutter\.compileSdkVersion|\d+)\s*$',
-                      r'\g<1>36'
-                  )
-              ]
+              for index, line in enumerate(lines):
+                  stripped = line.strip()
 
-              updated = content
+                  if re.match(r'compileSdkVersion\b', stripped):
+                      indent = line[:len(line) - len(line.lstrip())]
+                      lines[index] = indent + "compileSdkVersion 36"
+                      changed = True
 
-              for pattern, replacement in patterns:
-                  updated = re.sub(pattern, replacement, updated)
+                  elif re.match(r'compileSdk\s*=', stripped):
+                      indent = line[:len(line) - len(line.lstrip())]
+                      lines[index] = indent + "compileSdk = 36"
+                      changed = True
 
-              if updated == content:
-                  raise SystemExit(
-                      "Could not find compileSdk setting in: " + str(file)
-                  )
+                  elif re.match(r'compileSdk\s+\S+', stripped):
+                      indent = line[:len(line) - len(line.lstrip())]
+                      lines[index] = indent + "compileSdk 36"
+                      changed = True
 
-              file.write_text(updated)
-              print("Zego compileSdk set to 36:", file)
+              if changed:
+                  file.write_text("\n".join(lines) + "\n")
+                  patched_files += 1
+                  print("Updated compileSdk to 36:", file)
+
+          if patched_files == 0:
+              raise SystemExit(
+                  "Could not find compileSdk settings in Zego modules"
+              )
+
+          print("Total Zego modules updated:", patched_files)
           PY
 
       - name: Build Release APK
