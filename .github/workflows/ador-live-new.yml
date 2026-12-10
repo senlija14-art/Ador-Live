@@ -40,6 +40,10 @@ jobs:
           rm -rf app/lib
           cp -r fresh_start/lib app/lib
 
+      - name: Copy Firebase Configuration
+        run: |
+          cp google-services.json app/android/app/google-services.json
+
       - name: Set App Name
         run: |
           sed -i 's/android:label="app"/android:label="Ador Live"/' \
