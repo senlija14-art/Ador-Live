@@ -19,12 +19,10 @@ class RoomService {
   static String get _userName =>
       _user.displayName ?? 'Ador Member';
 
-  // সব Live Room দেখা
   static Stream<QuerySnapshot<Map<String, dynamic>>> watchLiveRooms() {
     return _rooms.where('isLive', isEqualTo: true).snapshots();
   }
 
-  // নতুন Room তৈরি
   static Future<String> createRoom(String title) async {
     final user = _user;
     final roomTitle = title.trim();
@@ -47,7 +45,6 @@ class RoomService {
     return room.id;
   }
 
-  // Room-এ Join
   static Future<void> joinRoom(String roomId) async {
     final user = _user;
     final roomRef = _rooms.doc(roomId);
@@ -78,40 +75,53 @@ class RoomService {
     });
   }
 
-  // Room থেকে Leave
+  // Leave করার আগে নিজের সিট খালি করা হয়।
   static Future<void> leaveRoom(String roomId) async {
     final user = _user;
     final roomRef = _rooms.doc(roomId);
+
+    final roomSnapshot = await roomRef.get();
+
+    if (!roomSnapshot.exists) return;
+
+    final data = roomSnapshot.data()!;
+
+    if (data['hostId'] == user.uid) {
+      throw Exception('Host হিসেবে আগে Room বন্ধ করুন।');
+    }
+
+    if (data['isLive'] != true) return;
+
+    final members = List<String>.from(data['members'] ?? []);
+
+    if (!members.contains(user.uid)) return;
+
+    // সদস্য তালিকা থেকে বাদ দেওয়ার আগেই সিট মুছে ফেলা।
+    await leaveSeat(roomId);
 
     await _db.runTransaction((transaction) async {
       final snapshot = await transaction.get(roomRef);
 
       if (!snapshot.exists) return;
 
-      final data = snapshot.data()!;
+      final latestData = snapshot.data()!;
+      final latestMembers =
+          List<String>.from(latestData['members'] ?? []);
 
-      if (data['hostId'] == user.uid) {
-        throw Exception('Host হিসেবে আগে Room বন্ধ করুন।');
+      if (latestData['isLive'] != true ||
+          !latestMembers.contains(user.uid)) {
+        return;
       }
 
-      if (data['isLive'] != true) return;
-
-      final members = List<String>.from(data['members'] ?? []);
-
-      if (!members.contains(user.uid)) return;
-
-      members.remove(user.uid);
+      latestMembers.remove(user.uid);
 
       transaction.update(roomRef, {
-        'members': members,
-        'memberCount': members.length,
+        'members': latestMembers,
+        'memberCount': latestMembers.length,
       });
     });
-
-    await leaveSeat(roomId);
   }
 
-  // Host Room বন্ধ করবে
   static Future<void> closeRoom(String roomId) async {
     final user = _user;
     final roomRef = _rooms.doc(roomId);
@@ -133,17 +143,12 @@ class RoomService {
     });
   }
 
-  // ৩০টি মাইক্রোফোন সিটের তথ্য দেখা
   static Stream<QuerySnapshot<Map<String, dynamic>>> watchSeats(
     String roomId,
   ) {
-    return _rooms
-        .doc(roomId)
-        .collection('seats')
-        .snapshots();
+    return _rooms.doc(roomId).collection('seats').snapshots();
   }
 
-  // খালি সিটে বসা
   static Future<void> takeSeat(
     String roomId,
     int seatNumber,
@@ -155,8 +160,17 @@ class RoomService {
     }
 
     final roomRef = _rooms.doc(roomId);
-    final seatRef =
-        roomRef.collection('seats').doc(seatNumber.toString());
+    final seatsRef = roomRef.collection('seats');
+    final seatRef = seatsRef.doc(seatNumber.toString());
+
+    // একই সদস্য যেন একাধিক সিট না নিতে পারেন।
+    final existingSeats = await seatsRef
+        .where('userId', isEqualTo: user.uid)
+        .get();
+
+    if (existingSeats.docs.isNotEmpty) {
+      throw Exception('আপনি ইতিমধ্যে একটি সিটে বসেছেন।');
+    }
 
     await _db.runTransaction((transaction) async {
       final roomSnapshot = await transaction.get(roomRef);
@@ -190,7 +204,6 @@ class RoomService {
     });
   }
 
-  // নিজের সিট অথবা Host হিসেবে সিট খালি করা
   static Future<void> releaseSeat(
     String roomId,
     int seatNumber,
@@ -217,7 +230,6 @@ class RoomService {
     });
   }
 
-  // নিজের মাইক্রোফোন চালু বা বন্ধ
   static Future<void> setSeatMic(
     String roomId,
     int seatNumber,
@@ -244,7 +256,6 @@ class RoomService {
     });
   }
 
-  // রুমের মেসেজ দেখা
   static Stream<QuerySnapshot<Map<String, dynamic>>> watchMessages(
     String roomId,
   ) {
@@ -256,7 +267,6 @@ class RoomService {
         .snapshots();
   }
 
-  // Chat অথবা Hi মেসেজ পাঠানো
   static Future<void> sendMessage(
     String roomId,
     String message, {
@@ -266,6 +276,10 @@ class RoomService {
     final text = message.trim();
 
     if (text.isEmpty) return;
+
+    if (type != 'message' && type != 'hi') {
+      throw Exception('মেসেজের ধরন সঠিক নয়।');
+    }
 
     final roomRef = _rooms.doc(roomId);
     final roomSnapshot = await roomRef.get();
@@ -293,7 +307,6 @@ class RoomService {
     });
   }
 
-  // Room Announcement পরিবর্তন
   static Future<void> updateAnnouncement(
     String roomId,
     String announcement,
@@ -312,7 +325,6 @@ class RoomService {
     });
   }
 
-  // সিট থেকে বের হওয়া
   static Future<void> leaveSeat(String roomId) async {
     final user = _user;
     final seats = await _rooms
