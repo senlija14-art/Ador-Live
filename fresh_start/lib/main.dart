@@ -35,6 +35,8 @@ class AdorLiveApp extends StatelessWidget {
   }
 }
 
+// ================= AUTH GATE =================
+
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -45,7 +47,9 @@ class AuthGate extends StatelessWidget {
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
+            body: Center(
+              child: CircularProgressIndicator(color: purple),
+            ),
           );
         }
 
@@ -58,6 +62,8 @@ class AuthGate extends StatelessWidget {
     );
   }
 }
+
+// ================= LOGIN SCREEN =================
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -92,7 +98,9 @@ class _LoginScreenState extends State<LoginScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted) {
+        setState(() => loading = false);
+      }
     }
   }
 
@@ -103,15 +111,22 @@ class _LoginScreenState extends State<LoginScreen> {
         width: double.infinity,
         decoration: const BoxDecoration(
           gradient: LinearGradient(
-            colors: [deepPurple, purple, Color(0xFF9B65EC)],
+            colors: [
+              deepPurple,
+              purple,
+              Color(0xFF9B65EC),
+            ],
           ),
         ),
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.graphic_eq,
-                  size: 85, color: Colors.white),
+              const Icon(
+                Icons.graphic_eq,
+                size: 85,
+                color: Colors.white,
+              ),
               const SizedBox(height: 20),
               const Text(
                 'Ador Live',
@@ -136,6 +151,8 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
+
+// ================= HOME SCREEN =================
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -244,7 +261,10 @@ class HomeScreen extends StatelessWidget {
         actions: [
           IconButton(
             onPressed: logout,
-            icon: const Icon(Icons.logout, color: deepPurple),
+            icon: const Icon(
+              Icons.logout,
+              color: deepPurple,
+            ),
           ),
         ],
       ),
@@ -255,7 +275,11 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
               gradient: const LinearGradient(
-                colors: [deepPurple, purple, Color(0xFFAC7AF1)],
+                colors: [
+                  deepPurple,
+                  purple,
+                  Color(0xFFAC7AF1),
+                ],
               ),
               borderRadius: BorderRadius.circular(20),
             ),
@@ -288,9 +312,7 @@ class HomeScreen extends StatelessWidget {
               ],
             ),
           ),
-
           const SizedBox(height: 25),
-
           const Text(
             'Live Voice Rooms',
             style: TextStyle(
@@ -299,9 +321,7 @@ class HomeScreen extends StatelessWidget {
               color: deepPurple,
             ),
           ),
-
           const SizedBox(height: 15),
-
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: RoomService.watchLiveRooms(),
             builder: (context, snapshot) {
@@ -386,9 +406,7 @@ class HomeScreen extends StatelessWidget {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      subtitle: Text(
-                        '$host • $count members',
-                      ),
+                      subtitle: Text('$host • $count members'),
                       trailing: const Icon(
                         Icons.arrow_forward_ios,
                         color: purple,
@@ -401,7 +419,6 @@ class HomeScreen extends StatelessWidget {
               );
             },
           ),
-
           const SizedBox(height: 20),
         ],
       ),
@@ -409,29 +426,381 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-class RoomPage extends StatelessWidget {
+// ================= VOICE ROOM SCREEN =================
+
+class RoomPage extends StatefulWidget {
   final String roomId;
 
   const RoomPage({super.key, required this.roomId});
 
-  Future<void> exitRoom(BuildContext context, bool isHost) async {
+  @override
+  State<RoomPage> createState() => _RoomPageState();
+}
+
+class _RoomPageState extends State<RoomPage> {
+  static const Color background = Color(0xFF160B27);
+  static const Color panel = Color(0xFF28143F);
+  static const Color roomPurple = Color(0xFF7028D8);
+  static const Color light = Color(0xFFDCC5FF);
+
+  String selectedTab = 'All';
+  int? selectedSeat;
+  bool speakerOn = true;
+  String? localMessage;
+
+  void showInfo(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  Future<void> exitRoom(bool isHost) async {
     try {
       if (isHost) {
-        await RoomService.closeRoom(roomId);
+        await RoomService.closeRoom(widget.roomId);
       } else {
-        await RoomService.leaveRoom(roomId);
+        await RoomService.leaveRoom(widget.roomId);
       }
 
-      if (context.mounted) {
-        Navigator.pop(context);
-      }
+      if (!mounted) return;
+      Navigator.pop(context);
     } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString())),
-        );
+      if (mounted) {
+        showInfo(e.toString());
       }
     }
+  }
+
+  Future<void> openChat() async {
+    final controller = TextEditingController();
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Room Message'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: 'Write a message...',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final message = controller.text.trim();
+
+                if (message.isNotEmpty) {
+                  setState(() => localMessage = message);
+                }
+
+                Navigator.pop(dialogContext);
+              },
+              child: const Text('Send'),
+            ),
+          ],
+        );
+      },
+    );
+
+    controller.dispose();
+  }
+
+  void openGifts() {
+    final gifts = [
+      ['🌹', 'Rose'],
+      ['❤️', 'Love'],
+      ['🎁', 'Gift'],
+      ['🎂', 'Cake'],
+      ['🧸', 'Teddy'],
+      ['💎', 'Diamond'],
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: panel,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: GridView.count(
+              crossAxisCount: 3,
+              children: gifts.map((gift) {
+                return InkWell(
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    showInfo(
+                      '${gift[1]} selected. Gift sending is not connected yet.',
+                    );
+                  },
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        gift[0],
+                        style: const TextStyle(fontSize: 35),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        gift[1],
+                        style: const TextStyle(color: Colors.white),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void openMore() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: panel,
+      builder: (sheetContext) {
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(
+                  Icons.campaign,
+                  color: light,
+                ),
+                title: const Text(
+                  'Room Announcement',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showInfo('Announcement settings will be added next.');
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.people,
+                  color: light,
+                ),
+                title: const Text(
+                  'Room Members',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showInfo('Member management will be added next.');
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.settings,
+                  color: light,
+                ),
+                title: const Text(
+                  'Room Settings',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showInfo('Room settings will be added next.');
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  // Microphone seat design
+  Widget buildSeat(int number) {
+    final selected = selectedSeat == number;
+
+    return InkWell(
+      onTap: () {
+        setState(() {
+          selectedSeat = selected ? null : number;
+        });
+
+        showInfo(
+          selected
+              ? 'Seat $number deselected.'
+              : 'Seat $number selected. Seat joining will be connected next.',
+        );
+      },
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: selected
+                  ? roomPurple
+                  : const Color(0xFF38284A),
+              border: Border.all(
+                color: selected ? light : Colors.white30,
+                width: 1.5,
+              ),
+            ),
+            child: Icon(
+              Icons.mic_none,
+              color: selected ? Colors.white : Colors.white70,
+              size: 25,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            '$number',
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // All / Message / Gift tabs
+  Widget buildRoomTab(String name) {
+    final active = selectedTab == name;
+
+    return InkWell(
+      onTap: () {
+        setState(() => selectedTab = name);
+      },
+      child: Padding(
+        padding: const EdgeInsets.only(
+          right: 23,
+          top: 12,
+          bottom: 12,
+        ),
+        child: Column(
+          children: [
+            Text(
+              name,
+              style: TextStyle(
+                color: active ? Colors.white : Colors.white60,
+                fontSize: 17,
+                fontWeight:
+                    active ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(height: 5),
+            Container(
+              height: 3,
+              width: 25,
+              decoration: BoxDecoration(
+                color: active ? light : Colors.transparent,
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildTabContent() {
+    if (selectedTab == 'Message') {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Text(
+          localMessage ?? 'No messages yet. Say Hi to everyone!',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+          ),
+        ),
+      );
+    }
+
+    if (selectedTab == 'Gift') {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          color: Colors.black26,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: const Center(
+          child: Text(
+            '🌹     ❤️     🎁     🎂     🧸     💎',
+            style: TextStyle(fontSize: 25),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: Colors.black26,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: const Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.campaign,
+            color: light,
+            size: 28,
+          ),
+          SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              'Welcome to the room! Please respect each other and chat kindly.',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                height: 1.45,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget bottomButton(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    bool active = false,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(30),
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: active ? roomPurple : const Color(0xFF38284A),
+          shape: BoxShape.circle,
+          border: Border.all(color: Colors.white24),
+        ),
+        child: Icon(
+          icon,
+          color: Colors.white,
+          size: 25,
+        ),
+      ),
+    );
   }
 
   @override
@@ -439,139 +808,321 @@ class RoomPage extends StatelessWidget {
     final user = FirebaseAuth.instance.currentUser;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Ador Live Room',
-          style: TextStyle(
-            color: deepPurple,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
-      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-        stream: FirebaseFirestore.instance
-            .collection('rooms')
-            .doc(roomId)
-            .snapshots(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(
-              child: CircularProgressIndicator(color: purple),
-            );
-          }
+      backgroundColor: background,
+      body: SafeArea(
+        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: FirebaseFirestore.instance
+              .collection('rooms')
+              .doc(widget.roomId)
+              .snapshots(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Center(
+                child: CircularProgressIndicator(color: light),
+              );
+            }
 
-          if (!snapshot.hasData || !snapshot.data!.exists) {
-            return const Center(child: Text('Room not found.'));
-          }
+            if (!snapshot.hasData || !snapshot.data!.exists) {
+              return const Center(
+                child: Text(
+                  'Room not found',
+                  style: TextStyle(color: Colors.white),
+                ),
+              );
+            }
 
-          final data = snapshot.data!.data()!;
-          final isHost = data['hostId'] == user?.uid;
-          final isLive = data['isLive'] == true;
-          final members = List<String>.from(data['members'] ?? []);
+            final data = snapshot.data!.data()!;
+            final isHost = data['hostId'] == user?.uid;
+            final isLive = data['isLive'] == true;
+            final name = user?.displayName ?? 'Ador User';
+            final photo = user?.photoURL;
+            final uid = user?.uid ?? '';
+            final roomTitle =
+                data['title']?.toString() ?? 'Ador Live Room';
 
-          return Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
+            return Column(
               children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(25),
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [deepPurple, purple],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.graphic_eq,
-                        color: Colors.white,
-                        size: 65,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        data['title']?.toString() ?? 'Voice Room',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 23,
-                          fontWeight: FontWeight.bold,
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                    child: Column(
+                      children: [
+                        // Profile, ID, announcement and exit
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(9),
+                                decoration: BoxDecoration(
+                                  color: Colors.white12,
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 25,
+                                      backgroundColor: roomPurple,
+                                      backgroundImage:
+                                          photo != null && photo.isNotEmpty
+                                              ? NetworkImage(photo)
+                                              : null,
+                                      child: photo == null || photo.isEmpty
+                                          ? const Icon(
+                                              Icons.person,
+                                              color: Colors.white,
+                                            )
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                            ),
+                                          ),
+                                          Text(
+                                            'ID: ${uid.length > 8 ? uid.substring(0, 8) : uid}',
+                                            style: const TextStyle(
+                                              color: Colors.white70,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () => showInfo(
+                                        'Room: $roomTitle',
+                                      ),
+                                      icon: const Icon(
+                                        Icons.assignment_outlined,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            IconButton(
+                              onPressed: () => exitRoom(isHost),
+                              icon: const Icon(
+                                Icons.power_settings_new,
+                                color: Colors.white,
+                                size: 35,
+                              ),
+                            ),
+                          ],
                         ),
-                        textAlign: TextAlign.center,
+
+                        const SizedBox(height: 23),
+
+                        // Trophy and score
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.emoji_events,
+                              color: light,
+                              size: 27,
+                            ),
+                            const SizedBox(width: 12),
+                            const Text(
+                              '0',
+                              style: TextStyle(
+                                color: light,
+                                fontSize: 20,
+                              ),
+                            ),
+                            const Spacer(),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 17,
+                                vertical: 10,
+                              ),
+                              decoration: const BoxDecoration(
+                                color: Colors.white24,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Text(
+                                '0',
+                                style: TextStyle(color: Colors.white),
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // 30 seats, six columns
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: 30,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 6,
+                            childAspectRatio: 0.85,
+                          ),
+                          itemBuilder: (context, index) {
+                            return buildSeat(index + 1);
+                          },
+                        ),
+
+                        const SizedBox(height: 8),
+
+                        // Tabs
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            children: [
+                              buildRoomTab('All'),
+                              buildRoomTab('Message'),
+                              buildRoomTab('Gift'),
+                            ],
+                          ),
+                        ),
+
+                        buildTabContent(),
+
+                        const SizedBox(height: 14),
+
+                        // Room Announcement
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: InkWell(
+                            onTap: () => showInfo(
+                              'Room Announcement: $roomTitle',
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 7,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white12,
+                                borderRadius: BorderRadius.circular(7),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.assignment_outlined,
+                                    color: Colors.white70,
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 6),
+                                  Text(
+                                    'Room Announcement',
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        if (!isLive)
+                          const Padding(
+                            padding: EdgeInsets.all(15),
+                            child: Text(
+                              'This room has been closed.',
+                              style: TextStyle(color: light),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Bottom controls
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 15),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF1D1030),
+                    border: Border(
+                      top: BorderSide(color: Colors.white12),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      InkWell(
+                        onTap: () => showInfo('Hi!'),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF38284A),
+                            borderRadius: BorderRadius.circular(30),
+                          ),
+                          child: const Row(
+                            children: [
+                              Icon(
+                                Icons.sentiment_satisfied_alt,
+                                color: Colors.white,
+                                size: 24,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Hi',
+                                style: TextStyle(color: Colors.white),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        isLive ? 'LIVE ROOM' : 'ROOM CLOSED',
-                        style: const TextStyle(color: Colors.white),
+                      bottomButton(
+                        Icons.chat_bubble,
+                        'Chat',
+                        openChat,
+                      ),
+                      bottomButton(
+                        Icons.sports_esports,
+                        'Game',
+                        () => showInfo('Game section will be added next.'),
+                      ),
+                      bottomButton(
+                        Icons.card_giftcard,
+                        'Gift',
+                        openGifts,
+                        active: true,
+                      ),
+                      bottomButton(
+                        speakerOn
+                            ? Icons.volume_up
+                            : Icons.volume_off,
+                        'Speaker',
+                        () {
+                          setState(() => speakerOn = !speakerOn);
+                        },
+                        active: speakerOn,
+                      ),
+                      bottomButton(
+                        Icons.apps,
+                        'More',
+                        openMore,
                       ),
                     ],
                   ),
                 ),
-
-                const SizedBox(height: 22),
-
-                Text(
-                  'Members (${members.length})',
-                  style: const TextStyle(
-                    color: deepPurple,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 19,
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: members.length,
-                    itemBuilder: (context, index) {
-                      final memberId = members[index];
-
-                      return ListTile(
-                        leading: const CircleAvatar(
-                          backgroundColor: lightPurple,
-                          child: Icon(Icons.person, color: purple),
-                        ),
-                        title: Text(
-                          memberId == data['hostId']
-                              ? '${data['hostName']} (Host)'
-                              : 'Member ${index + 1}',
-                        ),
-                      );
-                    },
-                  ),
-                ),
-
-                if (!isLive)
-                  const Text(
-                    'This room has been closed by the host.',
-                    style: TextStyle(color: deepPurple),
-                  ),
-
-                if (isLive)
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton.icon(
-                      onPressed: () => exitRoom(context, isHost),
-                      icon: Icon(
-                        isHost ? Icons.stop_circle : Icons.exit_to_app,
-                      ),
-                      label: Text(
-                        isHost ? 'Close Room' : 'Leave Room',
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: purple,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ),
-
-                const SizedBox(height: 10),
               ],
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
