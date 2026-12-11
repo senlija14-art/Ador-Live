@@ -21,6 +21,28 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Restore Debug Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: ador-live-debug-keystore-v1
+
+      - name: Create Debug Keystore
+        run: |
+          mkdir -p "$HOME/.android"
+
+          if [ ! -f "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storepass android \
+              -alias AndroidDebugKey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
       - name: Setup Android SDK 36
         uses: android-actions/setup-android@v4
         with:
@@ -75,11 +97,9 @@ jobs:
           ]
 
           if expected not in matches:
-              raise SystemExit(
-                  "ERROR: Firebase package does not match " + expected
-              )
+              raise SystemExit("ERROR: Firebase package mismatch")
 
-          print("Firebase Android package verified:", expected)
+          print("Firebase package verified:", expected)
           PY
 
       - name: Configure Firebase Gradle Plugin
@@ -159,7 +179,6 @@ jobs:
               'android:label="Ador Live"'
           )
           manifest.write_text(content)
-
           print("App name configured")
           PY
 
@@ -204,15 +223,18 @@ jobs:
           print("App compileSdk set to 36")
           PY
 
+      - name: Check Android SHA Fingerprint
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew signingReport
+
       - name: Verify Android Configuration
         working-directory: app
         run: |
-          echo "App Gradle configuration:"
           grep -n "compileSdk" android/app/build.gradle*
-
-          echo "Firebase configuration:"
           test -s android/app/google-services.json
-          echo "Firebase configuration file found"
+          echo "Android and Firebase configuration verified"
 
       - name: Build Release APK
         working-directory: app
