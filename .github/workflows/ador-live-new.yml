@@ -50,6 +50,7 @@ jobs:
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
+          channel: stable
           flutter-version: '3.47.9'
           cache: true
 
@@ -60,6 +61,70 @@ jobs:
             --org com.adorlive \
             --project-name app \
             app
+
+      - name: Fix Android Gradle Versions
+        working-directory: app/android
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          settings = Path("settings.gradle.kts")
+          if not settings.exists():
+              settings = Path("settings.gradle")
+
+          if not settings.exists():
+              raise SystemExit("ERROR: settings.gradle not found")
+
+          content = settings.read_text()
+
+          replacements = {
+              "com.android.application": "8.11.1",
+              "org.jetbrains.kotlin.android": "2.2.20",
+              "kotlin-android": "2.2.20",
+          }
+
+          for plugin, version in replacements.items():
+              pattern = (
+                  r'(["\']' + re.escape(plugin) +
+                  r'["\']\s+version\s+["\'])[^"\']+(["\'])'
+              )
+              content, count = re.subn(
+                  pattern,
+                  lambda m: m.group(1) + version + m.group(2),
+                  content
+              )
+              if count:
+                  print(plugin, "set to", version)
+
+          if "com.android.application" not in content:
+              raise SystemExit("ERROR: Android plugin declaration missing")
+
+          if "org.jetbrains.kotlin.android" not in content:
+              raise SystemExit("ERROR: Kotlin plugin declaration missing")
+
+          settings.write_text(content)
+
+          wrapper = Path("gradle/wrapper/gradle-wrapper.properties")
+          if not wrapper.exists():
+              raise SystemExit("ERROR: Gradle wrapper not found")
+
+          wrapper_text = wrapper.read_text()
+          wrapper_text, count = re.subn(
+              r'(?m)^distributionUrl=.*$',
+              'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip',
+              wrapper_text
+          )
+
+          if count != 1:
+              raise SystemExit("ERROR: Could not set Gradle wrapper version")
+
+          wrapper.write_text(wrapper_text)
+
+          print("Android Gradle Plugin: 8.11.1")
+          print("Kotlin Gradle Plugin: 2.2.20")
+          print("Gradle: 8.14.3")
+          PY
 
       - name: Copy Ador Live Source Code
         run: |
@@ -116,9 +181,6 @@ jobs:
               settings = Path("settings.gradle")
               app_gradle = Path("app/build.gradle")
 
-          if not settings.exists() or not app_gradle.exists():
-              raise SystemExit("ERROR: Android Gradle files not found")
-
           settings_text = settings.read_text()
           app_text = app_gradle.read_text()
 
@@ -168,9 +230,6 @@ jobs:
           manifest = Path(
               "app/android/app/src/main/AndroidManifest.xml"
           )
-
-          if not manifest.exists():
-              raise SystemExit("ERROR: AndroidManifest.xml not found")
 
           content = manifest.read_text()
           content = content.replace(
@@ -222,10 +281,17 @@ jobs:
           print("App compileSdk set to 36")
           PY
 
+      - name: Verify Gradle Versions
+        working-directory: app/android
+        run: |
+          grep -E 'com.android.application|org.jetbrains.kotlin.android' settings.gradle*
+          grep 'distributionUrl' gradle/wrapper/gradle-wrapper.properties
+          chmod +x gradlew
+          ./gradlew --version
+
       - name: Check Android SHA Fingerprint
         working-directory: app/android
         run: |
-          chmod +x gradlew
           ./gradlew signingReport
 
       - name: Verify Android Configuration
