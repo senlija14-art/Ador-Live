@@ -130,6 +130,15 @@ jobs:
           print("Gradle configuration verified")
           PY
 
+      - name: Show Generated Gradle Settings
+        working-directory: app/android
+        run: |
+          echo "========== settings.gradle.kts =========="
+          cat settings.gradle.kts
+          echo "========== gradle.properties =========="
+          cat gradle.properties
+          echo "========== END GRADLE SETTINGS =========="
+
       - name: Copy Ador Live Source Code
         run: |
           test -f fresh_start/pubspec.yaml
@@ -227,48 +236,6 @@ jobs:
               app_gradle.write_text(app_text)
 
           print("Firebase Gradle plugin configured")
-          PY
-
-      - name: Configure Maven Mirrors
-        working-directory: app/android
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          path = Path("settings.gradle.kts")
-          content = path.read_text()
-
-          if "maven.aliyun.com/repository/central" not in content:
-              mirror = '''
-                  maven {
-                      url = uri("https://maven.aliyun.com/repository/central")
-                  }
-                  maven {
-                      url = uri("https://maven.aliyun.com/repository/gradle-plugin")
-                  }
-                  maven {
-                      url = uri("https://maven-central.storage-download.googleapis.com/maven2")
-                  }
-          '''
-
-              pattern = r'(pluginManagement\s*\{\s*repositories\s*\{)'
-
-              updated, count = re.subn(
-                  pattern,
-                  lambda m: m.group(1) + mirror,
-                  content,
-                  count=1
-              )
-
-              if count != 1:
-                  raise SystemExit(
-                      "ERROR: pluginManagement repositories block not found"
-                  )
-
-              path.write_text(updated)
-
-          print("Maven mirrors configured")
           PY
 
       - name: Set App Name
@@ -376,7 +343,6 @@ jobs:
           grep -n "compileSdk" android/app/build.gradle.kts
           grep -n "google-services" android/settings.gradle.kts
           grep -n "google-services" android/app/build.gradle.kts
-          grep -n "maven.aliyun.com" android/settings.gradle.kts
 
           echo "Android and Firebase configuration verified"
 
