@@ -21,6 +21,11 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platforms;android-35'
+
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -130,10 +135,76 @@ jobs:
           sed -i 's/android:label="app"/android:label="Ador Live"/' \
             app/android/app/src/main/AndroidManifest.xml
 
-      - name: Build APK
+      - name: Get Flutter Dependencies
         working-directory: app
         run: |
           flutter pub get
+
+      - name: Fix Android Compile SDK
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          def set_compile_sdk(path):
+              text = path.read_text()
+
+              updated, count = re.subn(
+                  r'(?m)^([ \t]*compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?).*$',
+                  r'\g<1>35',
+                  text
+              )
+
+              if count == 0:
+                  raise SystemExit(
+                      f"Could not find compileSdk setting in {path}"
+                  )
+
+              path.write_text(updated)
+              print(f"compileSdk set to 35: {path}")
+
+          app_gradle = Path("android/app/build.gradle.kts")
+          if not app_gradle.exists():
+              app_gradle = Path("android/app/build.gradle")
+
+          if not app_gradle.exists():
+              raise SystemExit("App Gradle file not found")
+
+          set_compile_sdk(app_gradle)
+
+          pub_cache = Path(
+              os.environ.get(
+                  "PUB_CACHE",
+                  str(Path.home() / ".pub-cache")
+              )
+          )
+
+          zego_files = list(
+              pub_cache.glob(
+                  "hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle"
+              )
+          ) + list(
+              pub_cache.glob(
+                  "hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle.kts"
+              )
+          )
+
+          if not zego_files:
+              raise SystemExit(
+                  "Zego UIKit 2.29.3 Android Gradle file not found"
+              )
+
+          for path in zego_files:
+              set_compile_sdk(path)
+
+          print("Android compile SDK configuration completed")
+          PY
+
+      - name: Build APK
+        working-directory: app
+        run: |
           flutter build apk --release
 
       - name: Upload APK
