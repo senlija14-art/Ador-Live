@@ -6,6 +6,10 @@ import 'package:google_sign_in/google_sign_in.dart';
 
 import 'ador_home_page.dart';
 
+// Firebase Web OAuth Client ID
+const String webClientId =
+    '528455632392-rfmf00qu2nc9t03llln8d0jim7qferqm.apps.googleusercontent.com';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -166,7 +170,9 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => loading = true);
 
     try {
-      await GoogleSignIn.instance.initialize();
+      await GoogleSignIn.instance.initialize(
+        serverClientId: webClientId,
+      );
 
       final GoogleSignInAccount googleUser =
           await GoogleSignIn.instance.authenticate();
@@ -179,12 +185,16 @@ class _LoginScreenState extends State<LoginScreen> {
       );
 
       await FirebaseAuth.instance.signInWithCredential(credential);
-    } catch (e) {
+    } catch (e, stackTrace) {
+      debugPrint('GOOGLE LOGIN ERROR: $e');
+      debugPrintStack(stackTrace: stackTrace);
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('Google Login হয়নি: $e'),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 8),
           ),
         );
       }
