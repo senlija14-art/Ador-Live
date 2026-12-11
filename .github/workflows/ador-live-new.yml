@@ -1,128 +1,22 @@
 
-name: Ador Live New App
-
-on:
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Get Source Code
-        uses: actions/checkout@v4
-
-      - name: Install Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Install Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-
-      - name: Restore Debug Keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: ador-live-debug-keystore-v1
-
-      - name: Create Debug Keystore
-        run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias AndroidDebugKey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
-      - name: Create Android Project
-        run: |
-          flutter create \
-            --platforms=android \
-            --org com.adorlive \
-            --project-name app \
-            app
-
-      - name: Copy Ador Live Code
-        run: |
-          cp fresh_start/pubspec.yaml app/pubspec.yaml
-          rm -rf app/lib
-          cp -r fresh_start/lib app/lib
-
-      - name: Copy Firebase Configuration
-        run: |
-          cp google-services.json app/android/app/google-services.json
-
-      - name: Configure Firebase Gradle Plugin
-        working-directory: app/android
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          settings = Path("settings.gradle.kts")
-          app_gradle = Path("app/build.gradle.kts")
-          kotlin_dsl = settings.exists()
-
-          if not kotlin_dsl:
-              settings = Path("settings.gradle")
-              app_gradle = Path("app/build.gradle")
-
-          if not settings.exists() or not app_gradle.exists():
-              raise SystemExit("Android Gradle files not found")
-
-          settings_text = settings.read_text()
-          app_text = app_gradle.read_text()
-
-          if kotlin_dsl:
-              settings_plugin = '    id("com.google.gms.google-services") version "4.4.2" apply false\n'
-              app_plugin = '    id("com.google.gms.google-services")\n'
-          else:
-              settings_plugin = '    id "com.google.gms.google-services" version "4.4.2" apply false\n'
-              app_plugin = '    id "com.google.gms.google-services"\n'
-
-          if "com.google.gms.google-services" not in settings_text:
-              settings_text, count = re.subn(
-                  r'(plugins\s*\{)',
-                  r'\1\n' + settings_plugin,
-                  settings_text,
-                  count=1
-              )
-              if count == 0:
-                  raise SystemExit("Settings plugins block not found")
-              settings.write_text(settings_text)
-
-          if "com.google.gms.google-services" not in app_text:
-              app_text, count = re.subn(
-                  r'(plugins\s*\{)',
-                  r'\1\n' + app_plugin,
-                  app_text,
-                  count=1
-              )
-              if count == 0:
-                  raise SystemExit("App plugins block not found")
-              app_gradle.write_text(app_text)
-
-          print("Firebase Gradle Plugin configured")
-          PY
-
       - name: Set Android Compile SDK 37
         working-directory: app/android
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-37"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "Android SDK path not found"
+            exit 1
+          fi
+
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found in Android SDK"
+            exit 1
+          fi
+
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platforms;android-37"
 
           python3 - <<'PY'
           import re
@@ -161,27 +55,3 @@ jobs:
           gradle.write_text(content)
           print("Android compileSdk set to 37")
           PY
-
-      - name: Check Android SHA Fingerprint
-        working-directory: app/android
-        run: |
-          chmod +x gradlew
-          ./gradlew signingReport
-
-      - name: Set App Name
-        run: |
-          sed -i 's/android:label="app"/android:label="Ador Live"/' \
-            app/android/app/src/main/AndroidManifest.xml
-
-      - name: Build APK
-        working-directory: app
-        run: |
-          flutter pub get
-          flutter build apk --release
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Ador-Live-New-APK
-          path: app/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
