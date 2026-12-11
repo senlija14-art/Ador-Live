@@ -54,6 +54,11 @@ jobs:
           flutter-version: '3.47.9'
           cache: true
 
+      - name: Verify Flutter Version
+        run: |
+          flutter --version
+          flutter doctor -v
+
       - name: Create Android Project
         run: |
           flutter create \
@@ -62,7 +67,7 @@ jobs:
             --project-name app \
             app
 
-      - name: Fix Android Gradle Versions
+      - name: Verify Generated Gradle Versions
         working-directory: app/android
         run: |
           python3 - <<'PY'
@@ -70,73 +75,77 @@ jobs:
           from pathlib import Path
 
           settings = Path("settings.gradle.kts")
-          if not settings.exists():
-              settings = Path("settings.gradle")
-
-          if not settings.exists():
-              raise SystemExit("ERROR: settings.gradle not found")
-
-          content = settings.read_text()
-
-          replacements = {
-              "com.android.application": "8.11.1",
-              "org.jetbrains.kotlin.android": "2.2.20",
-              "kotlin-android": "2.2.20",
-          }
-
-          for plugin, version in replacements.items():
-              pattern = (
-                  r'(["\']' + re.escape(plugin) +
-                  r'["\']\s+version\s+["\'])[^"\']+(["\'])'
-              )
-              content, count = re.subn(
-                  pattern,
-                  lambda m: m.group(1) + version + m.group(2),
-                  content
-              )
-              if count:
-                  print(plugin, "set to", version)
-
-          if "com.android.application" not in content:
-              raise SystemExit("ERROR: Android plugin declaration missing")
-
-          if "org.jetbrains.kotlin.android" not in content:
-              raise SystemExit("ERROR: Kotlin plugin declaration missing")
-
-          settings.write_text(content)
-
           wrapper = Path("gradle/wrapper/gradle-wrapper.properties")
-          if not wrapper.exists():
-              raise SystemExit("ERROR: Gradle wrapper not found")
+          gradle_properties = Path("gradle.properties")
 
+          if not settings.exists():
+              raise SystemExit("ERROR: settings.gradle.kts missing")
+
+          if not wrapper.exists():
+              raise SystemExit("ERROR: Gradle wrapper missing")
+
+          settings_text = settings.read_text()
           wrapper_text = wrapper.read_text()
-          wrapper_text, count = re.subn(
-              r'(?m)^distributionUrl=.*$',
-              'distributionUrl=https\\://services.gradle.org/distributions/gradle-8.14.3-all.zip',
+
+          agp = re.search(
+              r'id\("com\.android\.application"\)\s+version\s+"([^"]+)"',
+              settings_text
+          )
+          kotlin = re.search(
+              r'id\("org\.jetbrains\.kotlin\.android"\)\s+version\s+"([^"]+)"',
+              settings_text
+          )
+          gradle = re.search(
+              r'(?m)^distributionUrl=.*gradle-([^-/]+)-(?:all|bin)\.zip',
               wrapper_text
           )
 
-          if count != 1:
-              raise SystemExit("ERROR: Could not set Gradle wrapper version")
+          if not agp:
+              raise SystemExit("ERROR: Android Gradle Plugin version not found")
 
-          wrapper.write_text(wrapper_text)
+          if not kotlin:
+              raise SystemExit("ERROR: Kotlin plugin version not found")
 
-          print("Android Gradle Plugin: 8.11.1")
-          print("Kotlin Gradle Plugin: 2.2.20")
-          print("Gradle: 8.14.3")
+          if not gradle:
+              raise SystemExit("ERROR: Gradle version not found")
+
+          print("Android Gradle Plugin:", agp.group(1))
+          print("Kotlin Gradle Plugin:", kotlin.group(1))
+          print("Gradle:", gradle.group(1))
+
+          if gradle.group(1) != "9.3.1":
+              raise SystemExit(
+                  "ERROR: Unexpected Gradle version in generated project"
+              )
+
+          if not gradle_properties.exists():
+              raise SystemExit("ERROR: gradle.properties missing")
+
+          props = gradle_properties.read_text()
+
+          if "android.builtInKotlin=false" not in props:
+              raise SystemExit("ERROR: builtInKotlin compatibility setting missing")
+
+          if "android.newDsl=false" not in props:
+              raise SystemExit("ERROR: newDsl compatibility setting missing")
+
+          print("Generated Flutter Android Gradle configuration verified")
           PY
 
       - name: Copy Ador Live Source Code
         run: |
           test -f fresh_start/pubspec.yaml
           test -d fresh_start/lib
+
           cp fresh_start/pubspec.yaml app/pubspec.yaml
+
           rm -rf app/lib
           cp -r fresh_start/lib app/lib
 
       - name: Copy Firebase Configuration
         run: |
           test -f google-services.json
+
           mkdir -p app/android/app
           cp google-services.json app/android/app/google-services.json
 
@@ -151,6 +160,7 @@ jobs:
           )
 
           expected = "com.adorlive.app"
+
           clients = config.get("client", [])
 
           matches = [
@@ -161,7 +171,10 @@ jobs:
           ]
 
           if expected not in matches:
-              raise SystemExit("ERROR: Firebase package mismatch")
+              raise SystemExit(
+                  "ERROR: Firebase package mismatch. Expected "
+                  + expected
+              )
 
           print("Firebase package verified:", expected)
           PY
@@ -175,27 +188,19 @@ jobs:
 
           settings = Path("settings.gradle.kts")
           app_gradle = Path("app/build.gradle.kts")
-          kotlin_dsl = settings.exists()
 
-          if not kotlin_dsl:
-              settings = Path("settings.gradle")
-              app_gradle = Path("app/build.gradle")
+          if not settings.exists() or not app_gradle.exists():
+              raise SystemExit("ERROR: Kotlin Gradle files missing")
 
           settings_text = settings.read_text()
           app_text = app_gradle.read_text()
 
-          if kotlin_dsl:
-              settings_plugin = (
-                  '    id("com.google.gms.google-services") '
-                  'version "4.4.2" apply false\n'
-              )
-              app_plugin = '    id("com.google.gms.google-services")\n'
-          else:
-              settings_plugin = (
-                  '    id "com.google.gms.google-services" '
-                  'version "4.4.2" apply false\n'
-              )
-              app_plugin = '    id "com.google.gms.google-services"\n'
+          settings_plugin = (
+              '    id("com.google.gms.google-services") '
+              'version "4.4.2" apply false\n'
+          )
+
+          app_plugin = '    id("com.google.gms.google-services")\n'
 
           if "com.google.gms.google-services" not in settings_text:
               settings_text, count = re.subn(
@@ -204,8 +209,12 @@ jobs:
                   settings_text,
                   count=1
               )
-              if count == 0:
-                  raise SystemExit("ERROR: Settings plugins block not found")
+
+              if count != 1:
+                  raise SystemExit(
+                      "ERROR: Settings plugins block not found"
+                  )
+
               settings.write_text(settings_text)
 
           if "com.google.gms.google-services" not in app_text:
@@ -215,8 +224,12 @@ jobs:
                   app_text,
                   count=1
               )
-              if count == 0:
-                  raise SystemExit("ERROR: App plugins block not found")
+
+              if count != 1:
+                  raise SystemExit(
+                      "ERROR: App plugins block not found"
+                  )
+
               app_gradle.write_text(app_text)
 
           print("Firebase Gradle plugin configured")
@@ -231,20 +244,62 @@ jobs:
               "app/android/app/src/main/AndroidManifest.xml"
           )
 
+          if not manifest.exists():
+              raise SystemExit("ERROR: AndroidManifest.xml missing")
+
           content = manifest.read_text()
+
           content = content.replace(
               'android:label="app"',
               'android:label="Ador Live"'
           )
+
           manifest.write_text(content)
+
           print("App name configured")
           PY
 
       - name: Get Flutter Dependencies
         working-directory: app
         run: |
-          flutter --version
           flutter pub get
+
+      - name: Fix Zego JCenter Repository
+        working-directory: app
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+
+          if not cache.exists():
+              raise SystemExit("ERROR: Pub cache not found")
+
+          zim_dirs = list(cache.glob("zego_zim-*/android"))
+
+          if not zim_dirs:
+              raise SystemExit("ERROR: zego_zim Android package not found")
+
+          patched = 0
+
+          for android_dir in zim_dirs:
+              for gradle_file in android_dir.rglob("*.gradle"):
+                  content = gradle_file.read_text()
+
+                  if "jcenter()" in content:
+                      content = content.replace(
+                          "jcenter()",
+                          "mavenCentral()"
+                      )
+                      gradle_file.write_text(content)
+                      patched += 1
+                      print("Patched:", gradle_file)
+
+          if patched == 0:
+              print("No jcenter() declaration found; continuing")
+
+          print("Zego repository compatibility check complete")
+          PY
 
       - name: Set Required Compile SDK Version
         working-directory: app
@@ -278,28 +333,25 @@ jobs:
               raise SystemExit("ERROR: compileSdk setting not found")
 
           app_gradle.write_text(updated)
+
           print("App compileSdk set to 36")
           PY
-
-      - name: Verify Gradle Versions
-        working-directory: app/android
-        run: |
-          grep -E 'com.android.application|org.jetbrains.kotlin.android' settings.gradle*
-          grep 'distributionUrl' gradle/wrapper/gradle-wrapper.properties
-          chmod +x gradlew
-          ./gradlew --version
-
-      - name: Check Android SHA Fingerprint
-        working-directory: app/android
-        run: |
-          ./gradlew signingReport
 
       - name: Verify Android Configuration
         working-directory: app
         run: |
-          grep -n "compileSdk" android/app/build.gradle*
           test -s android/app/google-services.json
+          grep -n "compileSdk" android/app/build.gradle.kts
+          grep -n "google-services" android/settings.gradle.kts
+          grep -n "google-services" android/app/build.gradle.kts
+
           echo "Android and Firebase configuration verified"
+
+      - name: Check Android SHA Fingerprint
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew signingReport
 
       - name: Build Release APK
         working-directory: app
