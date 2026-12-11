@@ -155,6 +155,9 @@ jobs:
           from pathlib import Path
 
           def set_compile_sdk(path):
+              if not path.exists():
+                  raise SystemExit(f"ERROR: Gradle file not found: {path}")
+
               content = path.read_text()
 
               updated, count = re.subn(
@@ -169,18 +172,17 @@ jobs:
                   )
 
               path.write_text(updated)
-              print(f"OK: compileSdk 36 set in {path}")
+              print(f"SUCCESS: compileSdk 36 set in {path}")
 
+          # Main Android application
           app_gradle = Path("android/app/build.gradle.kts")
 
           if not app_gradle.exists():
               app_gradle = Path("android/app/build.gradle")
 
-          if not app_gradle.exists():
-              raise SystemExit("ERROR: App Gradle file not found")
-
           set_compile_sdk(app_gradle)
 
+          # Pub cache location
           pub_cache = Path(
               os.environ.get(
                   "PUB_CACHE",
@@ -188,13 +190,10 @@ jobs:
               )
           )
 
-          zego_dir = (
-              pub_cache /
-              "hosted" /
-              "pub.dev" /
-              "zego_uikit-2.29.3" /
-              "android"
-          )
+          hosted_dir = pub_cache / "hosted" / "pub.dev"
+
+          # Zego UIKit module
+          zego_dir = hosted_dir / "zego_uikit-2.29.3" / "android"
 
           zego_candidates = [
               zego_dir / "build.gradle.kts",
@@ -213,16 +212,53 @@ jobs:
 
           set_compile_sdk(zego_gradle)
 
-          print("SUCCESS: App and Zego compileSdk are both 36")
+          # Zego Express Engine module
+          engine_dirs = sorted(
+              hosted_dir.glob(
+                  "zego_express_engine_for_uikit-*/android"
+              )
+          )
+
+          if not engine_dirs:
+              raise SystemExit(
+                  "ERROR: Zego Express Engine Android module not found"
+              )
+
+          for engine_dir in engine_dirs:
+              engine_candidates = [
+                  engine_dir / "build.gradle.kts",
+                  engine_dir / "build.gradle"
+              ]
+
+              engine_gradle = next(
+                  (p for p in engine_candidates if p.exists()),
+                  None
+              )
+
+              if engine_gradle is None:
+                  raise SystemExit(
+                      f"ERROR: Express Engine Gradle file not found: {engine_dir}"
+                  )
+
+              set_compile_sdk(engine_gradle)
+
+          print("SUCCESS: App, Zego UIKit and Zego Express Engine configured for API 36")
           PY
 
       - name: Verify Compile SDK Configuration
         working-directory: app
         run: |
-          grep -n "compileSdk" android/app/build.gradle* \
-            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle" \
-            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle.kts" \
-            2>/dev/null || true
+          echo "Checking app compileSdk:"
+          grep -n "compileSdk" android/app/build.gradle*
+
+          echo "Checking Zego UIKit compileSdk:"
+          grep -n "compileSdk" "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/"build.gradle* 2>/dev/null
+
+          echo "Checking Zego Express Engine compileSdk:"
+          find "$HOME/.pub-cache/hosted/pub.dev" \
+            -path "*/zego_express_engine_for_uikit-*/android/build.gradle*" \
+            -type f \
+            -exec grep -n "compileSdk" {} \;
 
       - name: Build APK
         working-directory: app
