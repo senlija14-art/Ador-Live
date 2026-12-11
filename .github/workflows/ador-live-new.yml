@@ -265,15 +265,13 @@ jobs:
           import re
           from pathlib import Path
 
-          cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
+          cache = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          # Fix the removed JCenter repository in Zego ZIM.
+          # Fix JCenter in Zego ZIM.
           zim_dirs = list(cache.glob("zego_zim-*/android"))
 
           if not zim_dirs:
-              raise SystemExit("ERROR: Zego ZIM Android package not found")
-
-          patched_jcenter = 0
+              raise SystemExit("ERROR: Zego ZIM package not found")
 
           for android_dir in zim_dirs:
               for gradle_file in android_dir.rglob("*.gradle"):
@@ -283,40 +281,13 @@ jobs:
                       gradle_file.write_text(
                           content.replace("jcenter()", "mavenCentral()")
                       )
-                      patched_jcenter += 1
                       print("Fixed JCenter:", gradle_file)
 
-          print("Zego ZIM repository check complete")
-          print("JCenter files fixed:", patched_jcenter)
-
-          # Locate the exact Zego prebuilt audio room package.
-          zego_dir = (
-              cache /
-              "zego_uikit_prebuilt_live_audio_room-3.16.11" /
-              "android"
-          )
-
-          if not zego_dir.exists():
-              raise SystemExit(
-                  "ERROR: Zego prebuilt audio room 3.16.11 not found"
-              )
-
-          candidates = [
-              zego_dir / "build.gradle",
-              zego_dir / "build.gradle.kts"
+          # Update both Zego Android modules.
+          package_patterns = [
+              "zego_uikit-*/android",
+              "zego_uikit_prebuilt_live_audio_room-*/android"
           ]
-
-          plugin_gradle = next(
-              (p for p in candidates if p.exists()),
-              None
-          )
-
-          if plugin_gradle is None:
-              raise SystemExit(
-                  "ERROR: Zego Android Gradle file not found"
-              )
-
-          content = plugin_gradle.read_text()
 
           patterns = [
               r'(?m)^([ \t]*compileSdkVersion[ \t]+)\d+',
@@ -325,21 +296,53 @@ jobs:
               r'(?m)^([ \t]*compileSdk[ \t]*=[ \t]*)\d+'
           ]
 
-          updated = content
+          found_modules = 0
+          patched_files = 0
 
-          for pattern in patterns:
-              updated = re.sub(pattern, r'\g<1>36', updated)
+          for package_pattern in package_patterns:
+              module_dirs = list(cache.glob(package_pattern))
 
-          if updated == content:
-              raise SystemExit(
-                  "ERROR: Zego compileSdk declaration was not found. "
-                  "Stopping instead of making an unverified change."
-              )
+              if not module_dirs:
+                  raise SystemExit(
+                      "ERROR: Zego module not found: " + package_pattern
+                  )
 
-          plugin_gradle.write_text(updated)
+              for module_dir in module_dirs:
+                  found_modules += 1
+                  module_patched = False
 
-          print("Zego plugin compileSdk set to 36")
-          print("Updated file:", plugin_gradle)
+                  gradle_files = list(module_dir.rglob("build.gradle"))
+                  gradle_files += list(module_dir.rglob("build.gradle.kts"))
+
+                  for gradle_file in gradle_files:
+                      content = gradle_file.read_text()
+                      updated = content
+
+                      for pattern in patterns:
+                          updated = re.sub(
+                              pattern,
+                              r'\g<1>36',
+                              updated
+                          )
+
+                      if updated != content:
+                          gradle_file.write_text(updated)
+                          patched_files += 1
+                          module_patched = True
+                          print("Updated:", gradle_file)
+
+                  if not module_patched:
+                      raise SystemExit(
+                          "ERROR: Could not update compileSdk in "
+                          + str(module_dir)
+                      )
+
+          if found_modules < 2:
+              raise SystemExit("ERROR: Both Zego modules were not found")
+
+          print("Zego modules found:", found_modules)
+          print("Gradle files updated:", patched_files)
+          print("Zego Android compatibility update complete")
           PY
 
       - name: Set Required App Compile SDK
