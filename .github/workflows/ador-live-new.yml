@@ -114,9 +114,7 @@ jobs:
           print("Gradle:", gradle.group(1))
 
           if gradle.group(1) != "9.3.1":
-              raise SystemExit(
-                  "ERROR: Unexpected Gradle version in generated project"
-              )
+              raise SystemExit("ERROR: Unexpected Gradle version")
 
           if not gradle_properties.exists():
               raise SystemExit("ERROR: gradle.properties missing")
@@ -124,12 +122,12 @@ jobs:
           props = gradle_properties.read_text()
 
           if "android.builtInKotlin=false" not in props:
-              raise SystemExit("ERROR: builtInKotlin compatibility setting missing")
+              raise SystemExit("ERROR: builtInKotlin setting missing")
 
           if "android.newDsl=false" not in props:
-              raise SystemExit("ERROR: newDsl compatibility setting missing")
+              raise SystemExit("ERROR: newDsl setting missing")
 
-          print("Generated Flutter Android Gradle configuration verified")
+          print("Gradle configuration verified")
           PY
 
       - name: Copy Ador Live Source Code
@@ -211,9 +209,7 @@ jobs:
               )
 
               if count != 1:
-                  raise SystemExit(
-                      "ERROR: Settings plugins block not found"
-                  )
+                  raise SystemExit("ERROR: Settings plugins block not found")
 
               settings.write_text(settings_text)
 
@@ -226,13 +222,53 @@ jobs:
               )
 
               if count != 1:
-                  raise SystemExit(
-                      "ERROR: App plugins block not found"
-                  )
+                  raise SystemExit("ERROR: App plugins block not found")
 
               app_gradle.write_text(app_text)
 
           print("Firebase Gradle plugin configured")
+          PY
+
+      - name: Configure Maven Mirrors
+        working-directory: app/android
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("settings.gradle.kts")
+          content = path.read_text()
+
+          if "maven.aliyun.com/repository/central" not in content:
+              mirror = '''
+                  maven {
+                      url = uri("https://maven.aliyun.com/repository/central")
+                  }
+                  maven {
+                      url = uri("https://maven.aliyun.com/repository/gradle-plugin")
+                  }
+                  maven {
+                      url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+                  }
+          '''
+
+              pattern = r'(pluginManagement\s*\{\s*repositories\s*\{)'
+
+              updated, count = re.subn(
+                  pattern,
+                  lambda m: m.group(1) + mirror,
+                  content,
+                  count=1
+              )
+
+              if count != 1:
+                  raise SystemExit(
+                      "ERROR: pluginManagement repositories block not found"
+                  )
+
+              path.write_text(updated)
+
+          print("Maven mirrors configured")
           PY
 
       - name: Set App Name
@@ -287,18 +323,14 @@ jobs:
                   content = gradle_file.read_text()
 
                   if "jcenter()" in content:
-                      content = content.replace(
-                          "jcenter()",
-                          "mavenCentral()"
+                      gradle_file.write_text(
+                          content.replace("jcenter()", "mavenCentral()")
                       )
-                      gradle_file.write_text(content)
                       patched += 1
                       print("Patched:", gradle_file)
 
-          if patched == 0:
-              print("No jcenter() declaration found; continuing")
-
           print("Zego repository compatibility check complete")
+          print("Files patched:", patched)
           PY
 
       - name: Set Required Compile SDK Version
@@ -344,6 +376,7 @@ jobs:
           grep -n "compileSdk" android/app/build.gradle.kts
           grep -n "google-services" android/settings.gradle.kts
           grep -n "google-services" android/app/build.gradle.kts
+          grep -n "maven.aliyun.com" android/settings.gradle.kts
 
           echo "Android and Firebase configuration verified"
 
@@ -351,7 +384,23 @@ jobs:
         working-directory: app/android
         run: |
           chmod +x gradlew
-          ./gradlew signingReport
+
+          for attempt in 1 2 3; do
+            echo "Gradle attempt: $attempt"
+
+            if ./gradlew signingReport --no-daemon; then
+              echo "SHA fingerprint check successful"
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Retrying after 30 seconds..."
+              sleep 30
+            fi
+          done
+
+          echo "ERROR: Gradle signingReport failed after 3 attempts"
+          exit 1
 
       - name: Build Release APK
         working-directory: app
