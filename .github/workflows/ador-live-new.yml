@@ -21,10 +21,16 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
+      - name: Setup Android SDK 36
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platforms;android-35'
+          packages: 'platforms;android-36'
+
+      - name: Verify Android SDK 36
+        run: |
+          sdkmanager --list_installed
+          test -d "$ANDROID_HOME/platforms/android-36"
+          echo "Android SDK 36 is installed"
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
@@ -140,7 +146,7 @@ jobs:
         run: |
           flutter pub get
 
-      - name: Fix Android Compile SDK
+      - name: Set All Required Compile SDK Versions
         working-directory: app
         run: |
           python3 - <<'PY'
@@ -149,28 +155,29 @@ jobs:
           from pathlib import Path
 
           def set_compile_sdk(path):
-              text = path.read_text()
+              content = path.read_text()
 
               updated, count = re.subn(
                   r'(?m)^([ \t]*compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?).*$',
-                  r'\g<1>35',
-                  text
+                  r'\g<1>36',
+                  content
               )
 
               if count == 0:
                   raise SystemExit(
-                      f"Could not find compileSdk setting in {path}"
+                      f"ERROR: compileSdk setting not found in {path}"
                   )
 
               path.write_text(updated)
-              print(f"compileSdk set to 35: {path}")
+              print(f"OK: compileSdk 36 set in {path}")
 
           app_gradle = Path("android/app/build.gradle.kts")
+
           if not app_gradle.exists():
               app_gradle = Path("android/app/build.gradle")
 
           if not app_gradle.exists():
-              raise SystemExit("App Gradle file not found")
+              raise SystemExit("ERROR: App Gradle file not found")
 
           set_compile_sdk(app_gradle)
 
@@ -181,26 +188,41 @@ jobs:
               )
           )
 
-          zego_files = list(
-              pub_cache.glob(
-                  "hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle"
-              )
-          ) + list(
-              pub_cache.glob(
-                  "hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle.kts"
-              )
+          zego_dir = (
+              pub_cache /
+              "hosted" /
+              "pub.dev" /
+              "zego_uikit-2.29.3" /
+              "android"
           )
 
-          if not zego_files:
+          zego_candidates = [
+              zego_dir / "build.gradle.kts",
+              zego_dir / "build.gradle"
+          ]
+
+          zego_gradle = next(
+              (p for p in zego_candidates if p.exists()),
+              None
+          )
+
+          if zego_gradle is None:
               raise SystemExit(
-                  "Zego UIKit 2.29.3 Android Gradle file not found"
+                  "ERROR: Zego UIKit 2.29.3 Gradle file not found"
               )
 
-          for path in zego_files:
-              set_compile_sdk(path)
+          set_compile_sdk(zego_gradle)
 
-          print("Android compile SDK configuration completed")
+          print("SUCCESS: App and Zego compileSdk are both 36")
           PY
+
+      - name: Verify Compile SDK Configuration
+        working-directory: app
+        run: |
+          grep -n "compileSdk" android/app/build.gradle* \
+            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle" \
+            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/build.gradle.kts" \
+            2>/dev/null || true
 
       - name: Build APK
         working-directory: app
