@@ -9,13 +9,26 @@ import 'ador_home_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  await Firebase.initializeApp();
+  String? startupError;
 
-  runApp(const AdorLiveApp());
+  try {
+    await Firebase.initializeApp();
+  } catch (e, stackTrace) {
+    startupError = 'Firebase initialization failed:\n$e';
+    debugPrint('STARTUP ERROR: $e');
+    debugPrintStack(stackTrace: stackTrace);
+  }
+
+  runApp(AdorLiveApp(startupError: startupError));
 }
 
 class AdorLiveApp extends StatelessWidget {
-  const AdorLiveApp({super.key});
+  final String? startupError;
+
+  const AdorLiveApp({
+    super.key,
+    this.startupError,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -29,17 +42,79 @@ class AdorLiveApp extends StatelessWidget {
           brightness: Brightness.light,
         ),
         scaffoldBackgroundColor: const Color(0xFFFFFAFF),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF7900E8),
-          foregroundColor: Colors.white,
-        ),
       ),
-      home: const AuthGate(),
+      home: startupError != null
+          ? StartupErrorScreen(error: startupError!)
+          : const AuthGate(),
     );
   }
 }
 
-// Login আছে কি না পরীক্ষা করবে
+class StartupErrorScreen extends StatelessWidget {
+  final String error;
+
+  const StartupErrorScreen({
+    super.key,
+    required this.error,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF210047),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.error_outline,
+                  color: Colors.redAccent,
+                  size: 75,
+                ),
+                const SizedBox(height: 20),
+                const Text(
+                  'Ador Live চালু হতে সমস্যা হয়েছে',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: SelectableText(
+                    error,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                const Text(
+                  'এই Error-এর লেখা দেখে সমস্যাটি ঠিক করা যাবে।',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white70),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class AuthGate extends StatelessWidget {
   const AuthGate({super.key});
 
@@ -59,6 +134,12 @@ class AuthGate extends StatelessWidget {
           );
         }
 
+        if (snapshot.hasError) {
+          return StartupErrorScreen(
+            error: 'Authentication error:\n${snapshot.error}',
+          );
+        }
+
         if (snapshot.hasData && snapshot.data != null) {
           return const AdorHomePage();
         }
@@ -69,7 +150,6 @@ class AuthGate extends StatelessWidget {
   }
 }
 
-// Google Login Page
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
 
@@ -188,8 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: double.infinity,
                     height: 56,
                     child: ElevatedButton(
-                      onPressed:
-                          loading ? null : signInWithGoogle,
+                      onPressed: loading ? null : signInWithGoogle,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white,
                         foregroundColor: const Color(0xFF31006D),
@@ -200,13 +279,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: loading
                           ? const CircularProgressIndicator()
                           : const Row(
-                              mainAxisAlignment:
-                                  MainAxisAlignment.center,
+                              mainAxisAlignment: MainAxisAlignment.center,
                               children: [
-                                Icon(
-                                  Icons.g_mobiledata,
-                                  size: 35,
-                                ),
+                                Icon(Icons.g_mobiledata, size: 35),
                                 SizedBox(width: 8),
                                 Text(
                                   'Continue with Google',
