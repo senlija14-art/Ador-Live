@@ -130,15 +130,6 @@ jobs:
           print("Gradle configuration verified")
           PY
 
-      - name: Show Generated Gradle Settings
-        working-directory: app/android
-        run: |
-          echo "========== settings.gradle.kts =========="
-          cat settings.gradle.kts
-          echo "========== gradle.properties =========="
-          cat gradle.properties
-          echo "========== END GRADLE SETTINGS =========="
-
       - name: Copy Ador Live Source Code
         run: |
           test -f fresh_start/pubspec.yaml
@@ -267,23 +258,22 @@ jobs:
         run: |
           flutter pub get
 
-      - name: Fix Zego JCenter Repository
+      - name: Fix Zego Android Compatibility
         working-directory: app
         run: |
           python3 - <<'PY'
+          import re
           from pathlib import Path
 
           cache = Path.home() / ".pub-cache" / "hosted" / "pub.dev"
 
-          if not cache.exists():
-              raise SystemExit("ERROR: Pub cache not found")
-
+          # Fix the removed JCenter repository in Zego ZIM.
           zim_dirs = list(cache.glob("zego_zim-*/android"))
 
           if not zim_dirs:
-              raise SystemExit("ERROR: zego_zim Android package not found")
+              raise SystemExit("ERROR: Zego ZIM Android package not found")
 
-          patched = 0
+          patched_jcenter = 0
 
           for android_dir in zim_dirs:
               for gradle_file in android_dir.rglob("*.gradle"):
@@ -293,34 +283,78 @@ jobs:
                       gradle_file.write_text(
                           content.replace("jcenter()", "mavenCentral()")
                       )
-                      patched += 1
-                      print("Patched:", gradle_file)
+                      patched_jcenter += 1
+                      print("Fixed JCenter:", gradle_file)
 
-          print("Zego repository compatibility check complete")
-          print("Files patched:", patched)
+          print("Zego ZIM repository check complete")
+          print("JCenter files fixed:", patched_jcenter)
+
+          # Locate the exact Zego prebuilt audio room package.
+          zego_dir = (
+              cache /
+              "zego_uikit_prebuilt_live_audio_room-3.16.11" /
+              "android"
+          )
+
+          if not zego_dir.exists():
+              raise SystemExit(
+                  "ERROR: Zego prebuilt audio room 3.16.11 not found"
+              )
+
+          candidates = [
+              zego_dir / "build.gradle",
+              zego_dir / "build.gradle.kts"
+          ]
+
+          plugin_gradle = next(
+              (p for p in candidates if p.exists()),
+              None
+          )
+
+          if plugin_gradle is None:
+              raise SystemExit(
+                  "ERROR: Zego Android Gradle file not found"
+              )
+
+          content = plugin_gradle.read_text()
+
+          patterns = [
+              r'(?m)^([ \t]*compileSdkVersion[ \t]+)\d+',
+              r'(?m)^([ \t]*compileSdkVersion[ \t]*=[ \t]*)\d+',
+              r'(?m)^([ \t]*compileSdk[ \t]+)\d+',
+              r'(?m)^([ \t]*compileSdk[ \t]*=[ \t]*)\d+'
+          ]
+
+          updated = content
+
+          for pattern in patterns:
+              updated = re.sub(pattern, r'\g<1>36', updated)
+
+          if updated == content:
+              raise SystemExit(
+                  "ERROR: Zego compileSdk declaration was not found. "
+                  "Stopping instead of making an unverified change."
+              )
+
+          plugin_gradle.write_text(updated)
+
+          print("Zego plugin compileSdk set to 36")
+          print("Updated file:", plugin_gradle)
           PY
 
-      - name: Set Required Compile SDK Version
+      - name: Set Required App Compile SDK
         working-directory: app
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
 
-          candidates = [
-              Path("android/app/build.gradle.kts"),
-              Path("android/app/build.gradle")
-          ]
+          gradle = Path("android/app/build.gradle.kts")
 
-          app_gradle = next(
-              (p for p in candidates if p.exists()),
-              None
-          )
-
-          if app_gradle is None:
+          if not gradle.exists():
               raise SystemExit("ERROR: App Gradle file not found")
 
-          content = app_gradle.read_text()
+          content = gradle.read_text()
 
           updated, count = re.subn(
               r'(?m)^([ \t]*compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?).*$',
@@ -329,9 +363,9 @@ jobs:
           )
 
           if count == 0:
-              raise SystemExit("ERROR: compileSdk setting not found")
+              raise SystemExit("ERROR: App compileSdk setting not found")
 
-          app_gradle.write_text(updated)
+          gradle.write_text(updated)
 
           print("App compileSdk set to 36")
           PY
