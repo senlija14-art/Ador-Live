@@ -21,11 +21,6 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-37'
-
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -122,49 +117,6 @@ jobs:
               app_gradle.write_text(app_text)
 
           print("Firebase Gradle Plugin configured")
-          PY
-
-      - name: Set Android Compile SDK 37
-        working-directory: app/android
-        run: |
-          sdkmanager "platforms;android-37"
-
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          candidates = [
-              Path("app/build.gradle.kts"),
-              Path("app/build.gradle")
-          ]
-
-          gradle = next((p for p in candidates if p.exists()), None)
-
-          if gradle is None:
-              raise SystemExit("App Gradle file not found")
-
-          content = gradle.read_text()
-
-          content, count = re.subn(
-              r'(?m)^([ \t]*compileSdk\s*=\s*).*$',
-              r'\g<1>37',
-              content,
-              count=1
-          )
-
-          if count == 0:
-              content, count = re.subn(
-                  r'(?m)^([ \t]*compileSdkVersion\s+).*$',
-                  r'\g<1>37',
-                  content,
-                  count=1
-              )
-
-          if count == 0:
-              raise SystemExit("Could not find compileSdk setting")
-
-          gradle.write_text(content)
-          print("Android compileSdk set to 37")
           PY
 
       - name: Check Android SHA Fingerprint
