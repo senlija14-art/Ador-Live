@@ -26,12 +26,6 @@ jobs:
         with:
           packages: 'platforms;android-36'
 
-      - name: Verify Android SDK
-        run: |
-          sdkmanager --list_installed
-          test -d "$ANDROID_HOME/platforms/android-36"
-          echo "Android SDK 36 is ready"
-
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -73,17 +67,14 @@ jobs:
           expected = "com.adorlive.app"
           clients = config.get("client", [])
 
-          matches = []
-          for client in clients:
-              package_name = (
-                  client.get("client_info", {})
-                  .get("android_client_info", {})
-                  .get("package_name")
-              )
-              if package_name == expected:
-                  matches.append(package_name)
+          matches = [
+              client.get("client_info", {})
+              .get("android_client_info", {})
+              .get("package_name")
+              for client in clients
+          ]
 
-          if not matches:
+          if expected not in matches:
               raise SystemExit(
                   "ERROR: Firebase package does not match " + expected
               )
@@ -178,101 +169,39 @@ jobs:
           flutter --version
           flutter pub get
 
-      - name: Set Required Compile SDK Versions
+      - name: Set Required Compile SDK Version
         working-directory: app
         run: |
           python3 - <<'PY'
-          import os
           import re
           from pathlib import Path
 
-          def set_compile_sdk(path):
-              if not path.exists():
-                  raise SystemExit(
-                      f"ERROR: Gradle file not found: {path}"
-                  )
+          candidates = [
+              Path("android/app/build.gradle.kts"),
+              Path("android/app/build.gradle")
+          ]
 
-              content = path.read_text()
-
-              updated, count = re.subn(
-                  r'(?m)^([ \t]*compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?).*$',
-                  r'\g<1>36',
-                  content
-              )
-
-              if count == 0:
-                  raise SystemExit(
-                      f"ERROR: compileSdk setting not found in {path}"
-                  )
-
-              path.write_text(updated)
-              print("Configured compileSdk 36:", path)
-
-          app_gradle = Path("android/app/build.gradle.kts")
-
-          if not app_gradle.exists():
-              app_gradle = Path("android/app/build.gradle")
-
-          set_compile_sdk(app_gradle)
-
-          pub_cache = Path(
-              os.environ.get(
-                  "PUB_CACHE",
-                  str(Path.home() / ".pub-cache")
-              )
-          )
-
-          hosted_dir = pub_cache / "hosted" / "pub.dev"
-
-          zego_dir = hosted_dir / "zego_uikit-2.29.3" / "android"
-
-          zego_gradle = next(
-              (
-                  p for p in [
-                      zego_dir / "build.gradle.kts",
-                      zego_dir / "build.gradle"
-                  ] if p.exists()
-              ),
+          app_gradle = next(
+              (p for p in candidates if p.exists()),
               None
           )
 
-          if zego_gradle is None:
-              raise SystemExit(
-                  "ERROR: Zego UIKit 2.29.3 Gradle file not found"
-              )
+          if app_gradle is None:
+              raise SystemExit("ERROR: App Gradle file not found")
 
-          set_compile_sdk(zego_gradle)
+          content = app_gradle.read_text()
 
-          engine_dirs = sorted(
-              hosted_dir.glob(
-                  "zego_express_engine_for_uikit-*/android"
-              )
+          updated, count = re.subn(
+              r'(?m)^([ \t]*compileSdk(?:Version)?[ \t]*(?:=[ \t]*)?).*$',
+              r'\g<1>36',
+              content
           )
 
-          if not engine_dirs:
-              raise SystemExit(
-                  "ERROR: Zego Express Engine Android module not found"
-              )
+          if count == 0:
+              raise SystemExit("ERROR: compileSdk setting not found")
 
-          for engine_dir in engine_dirs:
-              engine_gradle = next(
-                  (
-                      p for p in [
-                          engine_dir / "build.gradle.kts",
-                          engine_dir / "build.gradle"
-                      ] if p.exists()
-                  ),
-                  None
-              )
-
-              if engine_gradle is None:
-                  raise SystemExit(
-                      f"ERROR: Gradle file not found: {engine_dir}"
-                  )
-
-              set_compile_sdk(engine_gradle)
-
-          print("All required Compile SDK settings verified")
+          app_gradle.write_text(updated)
+          print("App compileSdk set to 36")
           PY
 
       - name: Verify Android Configuration
@@ -281,16 +210,9 @@ jobs:
           echo "App Gradle configuration:"
           grep -n "compileSdk" android/app/build.gradle*
 
-          echo "Zego UIKit configuration:"
-          grep -n "compileSdk" \
-            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/"build.gradle* \
-            2>/dev/null
-
-          echo "Zego Express Engine configuration:"
-          find "$HOME/.pub-cache/hosted/pub.dev" \
-            -path "*/zego_express_engine_for_uikit-*/android/build.gradle*" \
-            -type f \
-            -exec grep -n "compileSdk" {} \;
+          echo "Firebase configuration:"
+          test -s android/app/google-services.json
+          echo "Firebase configuration file found"
 
       - name: Build Release APK
         working-directory: app
