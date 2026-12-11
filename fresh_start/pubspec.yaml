@@ -17,6 +17,8 @@ dependencies:
   cloud_firestore: ^7.2.0
   google_sign_in: ^7.2.0
 
+  zego_uikit: ^2.29.4
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
