@@ -26,38 +26,17 @@ jobs:
         with:
           packages: 'platforms;android-36'
 
-      - name: Verify Android SDK 36
+      - name: Verify Android SDK
         run: |
           sdkmanager --list_installed
           test -d "$ANDROID_HOME/platforms/android-36"
-          echo "Android SDK 36 is installed"
+          echo "Android SDK 36 is ready"
 
       - name: Install Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-
-      - name: Restore Debug Keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: ador-live-debug-keystore-v1
-
-      - name: Create Debug Keystore
-        run: |
-          mkdir -p "$HOME/.android"
-
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storepass android \
-              -alias AndroidDebugKey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          cache: true
 
       - name: Create Android Project
         run: |
@@ -67,15 +46,50 @@ jobs:
             --project-name app \
             app
 
-      - name: Copy Ador Live Code
+      - name: Copy Ador Live Source Code
         run: |
+          test -f fresh_start/pubspec.yaml
+          test -d fresh_start/lib
           cp fresh_start/pubspec.yaml app/pubspec.yaml
           rm -rf app/lib
           cp -r fresh_start/lib app/lib
 
       - name: Copy Firebase Configuration
         run: |
+          test -f google-services.json
+          mkdir -p app/android/app
           cp google-services.json app/android/app/google-services.json
+
+      - name: Verify Firebase Package
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          config = json.loads(
+              Path("app/android/app/google-services.json").read_text()
+          )
+
+          expected = "com.adorlive.app"
+          clients = config.get("client", [])
+
+          matches = []
+          for client in clients:
+              package_name = (
+                  client.get("client_info", {})
+                  .get("android_client_info", {})
+                  .get("package_name")
+              )
+              if package_name == expected:
+                  matches.append(package_name)
+
+          if not matches:
+              raise SystemExit(
+                  "ERROR: Firebase package does not match " + expected
+              )
+
+          print("Firebase Android package verified:", expected)
+          PY
 
       - name: Configure Firebase Gradle Plugin
         working-directory: app/android
@@ -93,60 +107,78 @@ jobs:
               app_gradle = Path("app/build.gradle")
 
           if not settings.exists() or not app_gradle.exists():
-              raise SystemExit("Android Gradle files not found")
+              raise SystemExit("ERROR: Android Gradle files not found")
 
           settings_text = settings.read_text()
           app_text = app_gradle.read_text()
 
           if kotlin_dsl:
-              settings_plugin = '    id("com.google.gms.google-services") version "4.4.2" apply false\n'
+              settings_plugin = (
+                  '    id("com.google.gms.google-services") '
+                  'version "4.4.2" apply false\n'
+              )
               app_plugin = '    id("com.google.gms.google-services")\n'
           else:
-              settings_plugin = '    id "com.google.gms.google-services" version "4.4.2" apply false\n'
+              settings_plugin = (
+                  '    id "com.google.gms.google-services" '
+                  'version "4.4.2" apply false\n'
+              )
               app_plugin = '    id "com.google.gms.google-services"\n'
 
           if "com.google.gms.google-services" not in settings_text:
               settings_text, count = re.subn(
                   r'(plugins\s*\{)',
-                  r'\1\n' + settings_plugin,
+                  lambda m: m.group(1) + "\n" + settings_plugin,
                   settings_text,
                   count=1
               )
               if count == 0:
-                  raise SystemExit("Settings plugins block not found")
+                  raise SystemExit("ERROR: Settings plugins block not found")
               settings.write_text(settings_text)
 
           if "com.google.gms.google-services" not in app_text:
               app_text, count = re.subn(
                   r'(plugins\s*\{)',
-                  r'\1\n' + app_plugin,
+                  lambda m: m.group(1) + "\n" + app_plugin,
                   app_text,
                   count=1
               )
               if count == 0:
-                  raise SystemExit("App plugins block not found")
+                  raise SystemExit("ERROR: App plugins block not found")
               app_gradle.write_text(app_text)
 
-          print("Firebase Gradle Plugin configured")
+          print("Firebase Gradle plugin configured")
           PY
-
-      - name: Check Android SHA Fingerprint
-        working-directory: app/android
-        run: |
-          chmod +x gradlew
-          ./gradlew signingReport
 
       - name: Set App Name
         run: |
-          sed -i 's/android:label="app"/android:label="Ador Live"/' \
-            app/android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+
+          manifest = Path(
+              "app/android/app/src/main/AndroidManifest.xml"
+          )
+
+          if not manifest.exists():
+              raise SystemExit("ERROR: AndroidManifest.xml not found")
+
+          content = manifest.read_text()
+          content = content.replace(
+              'android:label="app"',
+              'android:label="Ador Live"'
+          )
+          manifest.write_text(content)
+
+          print("App name configured")
+          PY
 
       - name: Get Flutter Dependencies
         working-directory: app
         run: |
+          flutter --version
           flutter pub get
 
-      - name: Set All Required Compile SDK Versions
+      - name: Set Required Compile SDK Versions
         working-directory: app
         run: |
           python3 - <<'PY'
@@ -156,7 +188,9 @@ jobs:
 
           def set_compile_sdk(path):
               if not path.exists():
-                  raise SystemExit(f"ERROR: Gradle file not found: {path}")
+                  raise SystemExit(
+                      f"ERROR: Gradle file not found: {path}"
+                  )
 
               content = path.read_text()
 
@@ -172,9 +206,8 @@ jobs:
                   )
 
               path.write_text(updated)
-              print(f"SUCCESS: compileSdk 36 set in {path}")
+              print("Configured compileSdk 36:", path)
 
-          # Main Android application
           app_gradle = Path("android/app/build.gradle.kts")
 
           if not app_gradle.exists():
@@ -182,7 +215,6 @@ jobs:
 
           set_compile_sdk(app_gradle)
 
-          # Pub cache location
           pub_cache = Path(
               os.environ.get(
                   "PUB_CACHE",
@@ -192,16 +224,15 @@ jobs:
 
           hosted_dir = pub_cache / "hosted" / "pub.dev"
 
-          # Zego UIKit module
           zego_dir = hosted_dir / "zego_uikit-2.29.3" / "android"
 
-          zego_candidates = [
-              zego_dir / "build.gradle.kts",
-              zego_dir / "build.gradle"
-          ]
-
           zego_gradle = next(
-              (p for p in zego_candidates if p.exists()),
+              (
+                  p for p in [
+                      zego_dir / "build.gradle.kts",
+                      zego_dir / "build.gradle"
+                  ] if p.exists()
+              ),
               None
           )
 
@@ -212,7 +243,6 @@ jobs:
 
           set_compile_sdk(zego_gradle)
 
-          # Zego Express Engine module
           engine_dirs = sorted(
               hosted_dir.glob(
                   "zego_express_engine_for_uikit-*/android"
@@ -225,45 +255,57 @@ jobs:
               )
 
           for engine_dir in engine_dirs:
-              engine_candidates = [
-                  engine_dir / "build.gradle.kts",
-                  engine_dir / "build.gradle"
-              ]
-
               engine_gradle = next(
-                  (p for p in engine_candidates if p.exists()),
+                  (
+                      p for p in [
+                          engine_dir / "build.gradle.kts",
+                          engine_dir / "build.gradle"
+                      ] if p.exists()
+                  ),
                   None
               )
 
               if engine_gradle is None:
                   raise SystemExit(
-                      f"ERROR: Express Engine Gradle file not found: {engine_dir}"
+                      f"ERROR: Gradle file not found: {engine_dir}"
                   )
 
               set_compile_sdk(engine_gradle)
 
-          print("SUCCESS: App, Zego UIKit and Zego Express Engine configured for API 36")
+          print("All required Compile SDK settings verified")
           PY
 
-      - name: Verify Compile SDK Configuration
+      - name: Verify Android Configuration
         working-directory: app
         run: |
-          echo "Checking app compileSdk:"
+          echo "App Gradle configuration:"
           grep -n "compileSdk" android/app/build.gradle*
 
-          echo "Checking Zego UIKit compileSdk:"
-          grep -n "compileSdk" "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/"build.gradle* 2>/dev/null
+          echo "Zego UIKit configuration:"
+          grep -n "compileSdk" \
+            "$HOME/.pub-cache/hosted/pub.dev/zego_uikit-2.29.3/android/"build.gradle* \
+            2>/dev/null
 
-          echo "Checking Zego Express Engine compileSdk:"
+          echo "Zego Express Engine configuration:"
           find "$HOME/.pub-cache/hosted/pub.dev" \
             -path "*/zego_express_engine_for_uikit-*/android/build.gradle*" \
             -type f \
             -exec grep -n "compileSdk" {} \;
 
-      - name: Build APK
+      - name: Build Release APK
         working-directory: app
         run: |
           flutter build apk --release
+
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: APK was not created"
+            exit 1
+          fi
+
+          echo "APK created successfully"
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
