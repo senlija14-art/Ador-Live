@@ -258,7 +258,7 @@ jobs:
         run: |
           flutter pub get
 
-      - name: Fix Zego Android Compatibility
+      - name: Fix All Flutter Plugin Android Compatibility
         working-directory: app
         run: |
           python3 - <<'PY'
@@ -267,7 +267,10 @@ jobs:
 
           cache = Path.home() / ".pub-cache/hosted/pub.dev"
 
-          # Fix JCenter in Zego ZIM.
+          if not cache.exists():
+              raise SystemExit("ERROR: Pub cache not found")
+
+          # Fix JCenter in every downloaded Zego ZIM Android module.
           zim_dirs = list(cache.glob("zego_zim-*/android"))
 
           if not zim_dirs:
@@ -283,66 +286,87 @@ jobs:
                       )
                       print("Fixed JCenter:", gradle_file)
 
-          # Update both Zego Android modules.
-          package_patterns = [
-              "zego_uikit-*/android",
-              "zego_uikit_prebuilt_live_audio_room-*/android"
-          ]
+              for gradle_file in android_dir.rglob("*.gradle.kts"):
+                  content = gradle_file.read_text()
 
+                  if "jcenter()" in content:
+                      gradle_file.write_text(
+                          content.replace("jcenter()", "mavenCentral()")
+                      )
+                      print("Fixed JCenter:", gradle_file)
+
+          # Fix hard-coded numeric compileSdk values in all downloaded
+          # Flutter plugin Android modules, including every Zego module.
           patterns = [
-              r'(?m)^([ \t]*compileSdkVersion[ \t]+)\d+',
-              r'(?m)^([ \t]*compileSdkVersion[ \t]*=[ \t]*)\d+',
-              r'(?m)^([ \t]*compileSdk[ \t]+)\d+',
-              r'(?m)^([ \t]*compileSdk[ \t]*=[ \t]*)\d+'
+              re.compile(
+                  r'(?m)^([ \t]*compileSdkVersion[ \t]*(?:=[ \t]*)?)(\d+)'
+              ),
+              re.compile(
+                  r'(?m)^([ \t]*compileSdk[ \t]*(?:=[ \t]*)?)(\d+)'
+              ),
+              re.compile(
+                  r'(?m)^([ \t]*compileSdkVersion[ \t]*\([ \t]*)(\d+)([ \t]*\))'
+              ),
+              re.compile(
+                  r'(?m)^([ \t]*compileSdk[ \t]*\([ \t]*)(\d+)([ \t]*\))'
+              )
           ]
 
-          found_modules = 0
-          patched_files = 0
+          android_dirs = list(cache.glob("*/android"))
 
-          for package_pattern in package_patterns:
-              module_dirs = list(cache.glob(package_pattern))
+          if not android_dirs:
+              raise SystemExit("ERROR: No Android plugin modules found")
 
-              if not module_dirs:
-                  raise SystemExit(
-                      "ERROR: Zego module not found: " + package_pattern
-                  )
+          changed_files = 0
+          checked_modules = 0
+          remaining_old = []
 
-              for module_dir in module_dirs:
-                  found_modules += 1
-                  module_patched = False
+          for android_dir in android_dirs:
+              checked_modules += 1
 
-                  gradle_files = list(module_dir.rglob("build.gradle"))
-                  gradle_files += list(module_dir.rglob("build.gradle.kts"))
+              gradle_files = list(android_dir.rglob("build.gradle"))
+              gradle_files += list(android_dir.rglob("build.gradle.kts"))
 
-                  for gradle_file in gradle_files:
-                      content = gradle_file.read_text()
-                      updated = content
+              for gradle_file in gradle_files:
+                  original = gradle_file.read_text()
+                  updated = original
 
-                      for pattern in patterns:
-                          updated = re.sub(
-                              pattern,
-                              r'\g<1>36',
+                  for pattern in patterns:
+                      if pattern.groups == 2:
+                          updated = pattern.sub(
+                              lambda m: m.group(1) + "36",
+                              updated
+                          )
+                      else:
+                          updated = pattern.sub(
+                              lambda m: m.group(1) + "36" + m.group(3),
                               updated
                           )
 
-                      if updated != content:
-                          gradle_file.write_text(updated)
-                          patched_files += 1
-                          module_patched = True
-                          print("Updated:", gradle_file)
+                  if updated != original:
+                      gradle_file.write_text(updated)
+                      changed_files += 1
+                      print("Updated compileSdk:", gradle_file)
 
-                  if not module_patched:
-                      raise SystemExit(
-                          "ERROR: Could not update compileSdk in "
-                          + str(module_dir)
-                      )
+                  # Verify no numeric compileSdk declaration remains below 36.
+                  for pattern in patterns:
+                      for match in pattern.finditer(updated):
+                          number = int(match.group(2))
 
-          if found_modules < 2:
-              raise SystemExit("ERROR: Both Zego modules were not found")
+                          if number < 36:
+                              remaining_old.append(
+                                  f"{gradle_file}: compileSdk {number}"
+                              )
 
-          print("Zego modules found:", found_modules)
-          print("Gradle files updated:", patched_files)
-          print("Zego Android compatibility update complete")
+          if remaining_old:
+              print("\nERROR: Old compileSdk declarations remain:")
+              for item in remaining_old:
+                  print(item)
+              raise SystemExit(1)
+
+          print("Android plugin modules checked:", checked_modules)
+          print("Gradle files updated:", changed_files)
+          print("No hard-coded compileSdk below 36 remains.")
           PY
 
       - name: Set Required App Compile SDK
